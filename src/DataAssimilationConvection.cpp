@@ -12,6 +12,7 @@
 
 #include <iomanip>
 
+#include "CustomDate.h"
 #include "DataAssimilationHelper.h"
 #include "MatrixOperations.h"
 
@@ -40,7 +41,7 @@ data_assimilation::DataAssimilationManagerConvection::DataAssimilationManagerCon
 }
 
 void data_assimilation::DataAssimilationManagerConvection::assimilate(
-    double start_time, double end_time, Matrix4D<double> &PSD,
+    int64_t start_time, int64_t end_time, Matrix4D<double> &PSD,
     const Matrix4D<double> &VP, const Matrix4D<double> &VR,
     const bool has_VX_updated,
     const Matrix4D<double> &Loss,
@@ -114,7 +115,7 @@ void data_assimilation::DataAssimilationManagerConvection::assimilate(
 
 #ifdef DATA_ASSIMILATION_DEBUG
         Logger::debug << "Writing DA Debug output..." << std::endl;
-        debug_output_4d.write_files(start_time, _debug_output_folder);
+        debug_output_4d.write_files(CustomDate::from_unix_seconds(start_time).to_datenum(), _debug_output_folder);
 #endif
 
         Logger::debug << '\n';

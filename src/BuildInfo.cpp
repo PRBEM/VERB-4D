@@ -67,6 +67,9 @@ void printBuildInfo(std::ostream &out)
 #ifdef LU_CACHING
     features.push_back("LU_CACHING");
 #endif
+#ifdef NETCDF_IO
+    features.push_back("NETCDF_IO");
+#endif
     out << "Build options: ";
     if (features.empty())
     {

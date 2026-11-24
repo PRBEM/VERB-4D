@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <memory>
@@ -40,16 +41,17 @@ struct ObservationSpace {
     Matrix2D<double> H;
 };
 
+/// Observations of the satellite data; times in seconds since 1970-01-01T00:00:00Z
 class DataSource {
 public:
 
     virtual Matrix4D<double> getObservations(
-        const double timeStart, const double timeEnd,
+        const int64_t timeStart, const int64_t timeEnd,
         const Matrix2D<double>& P, const Matrix2D<double>& R,
         const Matrix2D<double>& V, const Matrix2D<double>& K) = 0;
 
     virtual Matrix4D<double> getObservations(
-        const double timeStart, const double timeEnd,
+        const int64_t timeStart, const int64_t timeEnd,
         const Matrix1D<double>& R,
         const Matrix2D<double>& V,
         const Matrix2D<double>& K) = 0;
@@ -64,12 +66,12 @@ public:
             int size_q1, int size_q2, int size_q3);
 
     virtual Matrix4D<double> getObservations(
-        const double timeStart, const double timeEnd,
+        const int64_t timeStart, const int64_t timeEnd,
         const Matrix2D<double>& P, const Matrix2D<double>& R,
         const Matrix2D<double>& V, const Matrix2D<double>& K) override;
 
     virtual Matrix4D<double> getObservations(
-        const double timeStart, const double timeEnd,
+        const int64_t timeStart, const int64_t timeEnd,
         const Matrix1D<double>& R,
         const Matrix2D<double>& V,
         const Matrix2D<double>& K) override;

@@ -4,6 +4,7 @@
 
 #include "BoundaryConditionType.hpp"
 #include "Convection_2D.h"
+#include "Diffusion_1D.h"
 #include "Diffusion_2D.h"
 #include "Matrix_conversion.h"
 #include "const_reference_wrapper.h"
@@ -30,6 +31,7 @@ PYBIND11_MODULE(VERB4D_PYTHON_MODULE_NAME, m) {
 
     m.def("Convection_1D", const_reference_wrapper(&Convection_1D_ULTIMATE_QUICKEST6));
     m.def("Convection_2D", const_reference_wrapper(&Convection_2D));
+    m.def("Diffusion_1D", const_reference_wrapper(&Diffusion_1D));
     m.def("Diffusion_2D", const_reference_wrapper(&Diffusion_2D));
 
 #ifdef USE_PPFV

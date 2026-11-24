@@ -35,6 +35,7 @@ The default builds need no submodule. Fetch only the ones your build options nee
 * A C++17 compiler, e.g. gcc 10.2 or above. If CMake picks the wrong one, set `CXX`, e.g. `export CXX=/u/local/compilers/gcc/10.2.0/bin/g++`.
 * LAPACK and BLAS (e.g. `apt install liblapack-dev` or `brew install lapack`), or OpenBLAS (see the table above), or Intel's MKL.
 * OpenMP (optional; without it the solver runs serially).
+* netCDF C library (netcdf-c), only with `-DNETCDF_IO=ON`: e.g. `libnetcdf-dev` (Debian/Ubuntu), `netcdf` (Homebrew), `libnetcdf` (conda-forge), `netcdf-c` (vcpkg).
 * For [Install with uv](#install-with-uv): [uv](https://docs.astral.sh/uv/). uv fetches CMake if the system has none or one older than 3.15.
 * For [Build with CMake](#build-with-cmake): CMake 3.14 or above.
 * A Fortran compiler only to build OpenBLAS; without one, OpenBLAS is compiled from C.
@@ -65,7 +66,7 @@ The package is built with these [compilation flags](#list-of-compilation-flags):
 | `PYTHON_BINDINGS` | `ON` |
 | `BLAS_TYPE` | `LAPACK` (the system LAPACK; the only one tested for this install) |
 | `FAST_CONVECTION` | `ON` (unlike the plain CMake build, where it is `OFF`) |
-| `USE_PPFV`, `DATA_ASSIMILATION`, `LU_CACHING`, `SAVE_PSD_LOST_CONV` | `OFF` |
+| `USE_PPFV`, `DATA_ASSIMILATION`, `LU_CACHING`, `SAVE_PSD_LOST_CONV`, `NETCDF_IO` | `OFF` |
 
 Change one with `-C` (pip takes the same option):
 ```
@@ -116,6 +117,7 @@ CMake again.
 | -DSAVE_PSD_LOST_CONV | Bool whether the lost PSD during Convection_2d will be saved | ON, OFF |
 | -DLU_CACHING | Bool whether LU caching will be used for local diffusion. It's faster, but needs more memory. | ON, OFF |
 | -DUSE_PPFV | Bool whether the positive-preserving finite volume method should be compiled | ON, OFF |
+| -DNETCDF_IO | Bool whether NetCDF input and output (`io_method = netcdf`) will be compiled; needs netcdf-c. Found via its CMake config (`-DnetCDF_DIR`) or pkg-config. | ON, OFF |
 
 All flags are `OFF` by default. The [table above](#get-the-source) lists the submodules some of them need.
 
@@ -134,6 +136,7 @@ Compile the VERB-4D solver with OpenBLAS into `./build` by calling
 ./install_verb.sh
 ```
 It expects the OpenBLAS library in `~/.local/lib` (see below).
+Extra arguments are passed on to cmake, e.g. `./install_verb.sh -DNETCDF_IO=ON`.
 
 ### Windows
 *coming soon*
@@ -158,6 +161,12 @@ Linux / OSX: build the shared OpenBLAS library and install it to `~/.local/lib` 
 ```
 Windows: *coming soon*
 
+
+## File formats
+
+- [docs/time_format.md](docs/time_format.md): times and durations in `parameters.ini` and the `.lst` files (ISO 8601 times, durations in seconds; datenums and days are still read)
+- [docs/netcdf_format.md](docs/netcdf_format.md): the NetCDF inputs and output (`io_method = netcdf`)
+- [docs/testing.md](docs/testing.md): how the solver is tested
 
 ## Development History
 - **Originally developed**: 2015 at UCLA (University of California, Los Angeles)

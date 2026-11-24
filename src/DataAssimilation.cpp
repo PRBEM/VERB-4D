@@ -123,7 +123,7 @@ data_assimilation::LocalFilesDataSource::LocalFilesDataSource(const std::string&
 };
 
 Matrix4D<double> data_assimilation::LocalFilesDataSource::getObservations(
-        const double timeStart, [[maybe_unused]] const double timeEnd,
+        const int64_t timeStart, [[maybe_unused]] const int64_t timeEnd,
         [[maybe_unused]] const Matrix2D<double>& P, [[maybe_unused]] const Matrix2D<double>& R,
         [[maybe_unused]] const Matrix2D<double>& V, [[maybe_unused]] const Matrix2D<double>& K) {
 
@@ -145,8 +145,8 @@ Matrix4D<double> data_assimilation::LocalFilesDataSource::getObservations(
 };
 
 Matrix4D<double> data_assimilation::LocalFilesDataSource::getObservations(
-        const double timeStart,
-        [[maybe_unused]] const double timeEnd,
+        const int64_t timeStart,
+        [[maybe_unused]] const int64_t timeEnd,
         [[maybe_unused]] const Matrix1D<double>& R,
         [[maybe_unused]] const Matrix2D<double>& V,
         [[maybe_unused]] const Matrix2D<double>& K) {

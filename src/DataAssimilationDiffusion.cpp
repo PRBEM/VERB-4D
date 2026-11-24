@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <sstream>
 
+#include "CustomDate.h"
 #include "DataAssimilationHelper.h"
 #include "MatrixOperations.h"
 
@@ -69,8 +70,8 @@ DataAssimilationManagerDiffusion::DataAssimilationManagerDiffusion(
 }
 
 void DataAssimilationManagerDiffusion::assimilate(
-    double start_time,
-    double end_time,
+    int64_t start_time,
+    int64_t end_time,
     Matrix4D<double> &PSD,
     const Matrix4D<double>& DLL,
     const Matrix4D<double>& G,
@@ -142,7 +143,7 @@ void DataAssimilationManagerDiffusion::assimilate(
         }
 
 #ifdef DATA_ASSIMILATION_DEBUG
-        debug_output_3d.write_files(start_time, _debug_output_folder);
+        debug_output_3d.write_files(CustomDate::from_unix_seconds(start_time).to_datenum(), _debug_output_folder);
 #endif
 
     }

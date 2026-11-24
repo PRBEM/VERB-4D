@@ -18,14 +18,19 @@
 #include <vector>
 #include <queue>
 #include <iomanip> // std::setprecision
+#include <cstdint>
+#include <limits>
 
 #include "Matrix.h"
 #include "Logger.h"
 
 template <typename T>
 struct QueueElement {
-    double time;
+    /// Seconds since 1970-01-01T00:00:00Z (first column of a .lst line: ISO 8601 time or MATLAB datenum)
+    int64_t time;
     T value;
+    /// The record of a NetCDF series file (third column of a .lst line, docs/netcdf_format.md); -1 if none
+    long record = -1;
 };
 
 /** @class MatrixND
@@ -67,7 +72,8 @@ private:
 	std::string Q4_from_string; /// Filename for limiting Q4 (usually it's K, lower limit)
 	std::string Q4_to_string; /// Filename for limiting Q4 (usually it's K, upper limit)
 
-	double last_update_time; /// Indicates when the Matrix was updated last time
+	/// When the Matrix was last read from a file (seconds since 1970-01-01T00:00:00Z); the lowest value if never
+	int64_t last_update_time = std::numeric_limits<int64_t>::min();
 	bool is_limited = false;
 
 	/// Last line position in the matrix scaling and limiting file
@@ -85,6 +91,17 @@ private:
 	double latest_Q4_to = 1e99;
 
     std::queue<QueueElement<std::string>> lst_update_queue;
+
+	/// The latest due entry of lst_update_queue that is not read yet (popped by popDueFile)
+	QueueElement<std::string> due_file;
+	bool has_due_file = false;
+	/// Set by a read in prefetch(), returned and cleared by the next update()
+	bool read_pending = false;
+	/// What prefetch() read, logged by the next update() (prefetch() runs on another thread and must not log)
+	std::string read_pending_output;
+
+	void popDueFile(int64_t time);
+	bool readDueFile(int64_t time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4, std::ostream& user_output);
     std::queue<QueueElement<double>> scale_update_queue;
 
     std::queue<QueueElement<double>> Q1_from_update_queue;
@@ -118,7 +135,12 @@ public:
 
 	bool readFromIniFile(const std::string& ini_filename, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4 = MatrixND());
 	bool readFromString(const std::string& file_line_string, const MatrixND &Q1, const MatrixND &Q2, const MatrixND &Q3, const MatrixND &Q4);
-	bool update(double time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4 = MatrixND());
+	/// Applies the updates due at `time` (seconds since 1970-01-01T00:00:00Z); true if the matrix changed
+	bool update(int64_t time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4 = MatrixND());
+	/// Reads the file that update(time) would read into original_arr, if it is a .pltb or .nc file (these don't use the grid).
+	/// Only touches original_arr and the update queue, never the current array, and doesn't log: it may run on another
+	/// thread while the solver uses the current array. The next update(time) applies it (scaling, limiting) and logs it.
+	void prefetch(int64_t time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4 = MatrixND());
 };
 
 /**
@@ -157,7 +179,9 @@ public:
 	MatrixND& operator= (const double Val);
 
 	bool readFromIniFile(std::string ini_filename, const MatrixND &Q1, const MatrixND &Q2, const MatrixND &Q3, const MatrixND &Q4);
-	bool update(double time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4 = MatrixND());
+	bool update(int64_t time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4 = MatrixND());
+	/// prefetch(time) of each matrix in the list
+	void prefetch(int64_t time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4 = MatrixND());
 	void clearMatricesList();
 
 private:
@@ -165,9 +189,5 @@ private:
 
 };
 
-// couple of helpful functions
-std::string GetCurrentTimeValue(const std::string &filename, const double &current_time, double &update_time);
-std::string GetCurrentTimeValue(const std::string &filename, long &pos, const double &current_time, double &update_time);
+/// True if s consists only of digits, '.', 'e', '+' and '-' (a scale or limit value instead of a .lst file name)
 bool is_number(const std::string& s);
-/// FUNCTION NOT IMPLEMENTED
-double stringToValue(std::string string_value, double current_time);
