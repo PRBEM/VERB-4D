@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
+# Extra arguments are passed on to cmake, e.g. ./install_verb.sh -DNETCDF_IO=ON
+
 # create ./build folder if it does not exist
 if [ ! -d ./build ]
 then
@@ -17,6 +19,6 @@ then
     git_commit_hash_arg="-DGIT_COMMIT_HASH=$GIT_COMMIT"
 fi
 
-cmake .. -DCMAKE_BUILD_TYPE=Release -DBLAS_TYPE=OpenBLAS $git_commit_hash_arg
+cmake .. -DCMAKE_BUILD_TYPE=Release -DBLAS_TYPE=OpenBLAS $git_commit_hash_arg "$@"
 make -j
 cd ..

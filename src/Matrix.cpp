@@ -29,6 +29,12 @@
 #include <inttypes.h>
 #include <limits>
 #include <algorithm>
+#include <type_traits>
+#include <vector>
+
+#ifdef NETCDF_IO
+#include "NetCDFFile.h"
+#endif
 
 using namespace std;
 
@@ -3804,6 +3810,61 @@ void Matrix3D<T>::writeToBinaryFile(const std::string& filename) const {
 
 
 /**
+* Reads the data variable of a NetCDF input file (docs/netcdf_format.md) into `data`: a `single` file
+* (`record` -1) or one record of a `series` file,
+* in (P, R, V, K) order with the last index fastest, the order of plane_array.
+* Stops the program with the file's error if the file cannot be read or does not fit `shape`.
+*/
+static void readNetCDFInput(const std::string& filename, double* data, const std::vector<size_t>& shape, long record) {
+#ifdef NETCDF_IO
+	try {
+		netcdf::readInput(filename, data, shape, record);
+	} catch (const std::exception& e) {
+		Logger::error << "MATRIX_LOAD_ERROR: " << e.what() << std::endl;
+		exit(EXIT_FAILURE);
+	}
+#else
+	(void)data;
+	(void)shape;
+	(void)record;
+	Logger::error << "MATRIX_LOAD_ERROR: cannot read " << filename
+		<< ": this solver was built without NetCDF support (CMake option NETCDF_IO)." << std::endl;
+	exit(EXIT_FAILURE);
+#endif
+}
+
+/**
+* Writes `data`, of the shape (P, R, V, K) of the grid that ReadInitialData read, as a NetCDF input file of the
+* layout `single` (docs/netcdf_format.md) to `filename` + ".nc". The data variable is named after the file,
+* without its folder (`PSD0` for `output/PSD0`).
+* Stops the program with the error if the file cannot be written or `shape` is not the grid's.
+*/
+static void writeNetCDFInput(const std::string& filename, const double* data, const std::vector<size_t>& shape) {
+#ifdef NETCDF_IO
+	const std::string path = filename + ".nc";
+	try {
+		const netcdf::GridAxes& grid = netcdf::referenceGrid();
+		const std::vector<size_t> grid_shape{grid.P.size(), grid.R.size(), grid.V.size(), grid.K.size()};
+		if (shape != grid_shape) {
+			throw netcdf::Error(path + ": the matrix does not have the shape (P, R, V, K) of the grid");
+		}
+		const size_t separator = filename.find_last_of("/\\");
+		const std::string variable = separator == std::string::npos ? filename : filename.substr(separator + 1);
+		netcdf::writeInput(path, variable, data, grid);
+	} catch (const std::exception& e) {
+		Logger::error << "MATRIX_WRITE_ERROR: " << e.what() << std::endl;
+		exit(EXIT_FAILURE);
+	}
+#else
+	(void)data;
+	(void)shape;
+	Logger::error << "MATRIX_WRITE_ERROR: cannot write " << filename
+		<< ".nc: this solver was built without NetCDF support (CMake option NETCDF_IO)." << std::endl;
+	exit(EXIT_FAILURE);
+#endif
+}
+
+/**
 * Read matrix data from binary file
 *
 * \param filename - file to read grids from
@@ -3838,6 +3899,29 @@ void Matrix3D<T>::readFromBinaryFile(const std::string& filename) {
 }
 
 
+
+/**
+* Read matrix data from a NetCDF input file (docs/netcdf_format.md): layout `single`, or one record of a `series` file
+*
+* \param filename - file to read
+* \param record - the record of a `series` file (third column of its .lst line); -1 for a `single` file
+*/
+template<class T>
+void Matrix3D<T>::readFromNetCDFFile(const std::string& filename, long record) {
+	if (!initialized) {
+		printf("MATRIX_ERROR: Using un-itialized matrix");
+		exit(EXIT_FAILURE);
+	}
+	if constexpr (std::is_same_v<T, double>) {
+		this->name = filename;
+		readNetCDFInput(filename, plane_array, {size_q1, size_q2, size_q3}, record);
+	} else {
+		printf("MATRIX_LOAD_ERROR: NetCDF files are read only into double matrices (%s).\n", filename.c_str());
+		exit(EXIT_FAILURE);
+	}
+}
+
+
 /**
 * Write 3D data to .plt, .pltb or .mat files
 * WARNING: writing to 3D matlab array is not available at the moment
@@ -3851,6 +3935,9 @@ void Matrix3D<T>::writeToAnyFile(const std::string& filename, const IOMethod& io
     } else if (io_method == IOMethod::Binary) {
         ext = ".pltb";
         writeToBinaryFile(filename + ext);
+    } else if (io_method == IOMethod::NetCDF) {
+        printf("MATRIX_WRITE_ERROR: writing NetCDF files is not available yet (%s).\n", filename.c_str());
+        exit(EXIT_FAILURE);
     } else if (io_method == IOMethod::Matlab) {
         printf("Writing to 3D arrays to MATLAB filse is not available in the moment");
         //ext = ".mat";
@@ -3873,6 +3960,9 @@ void Matrix3D<T>::readFromAnyFile(const std::string& filename, const IOMethod& i
     } else if (io_method == IOMethod::Binary){
         ext = ".pltb";
         readFromBinaryFile(filename + ext);
+    } else if (io_method == IOMethod::NetCDF) {
+        ext = ".nc";
+        readFromNetCDFFile(filename + ext);
     } else if (io_method == IOMethod::Matlab){
         ext = ".mat";
         readFromMatlabFile(filename + ext, 1);
@@ -3895,6 +3985,9 @@ void Matrix3D<T>::readFromAnyFile(const std::string& filename, const IOMethod& i
     } else if (io_method == IOMethod::Binary) {
         ext = ".pltb";
         readFromBinaryFile(filename + ext);
+    } else if (io_method == IOMethod::NetCDF) {
+        ext = ".nc";
+        readFromNetCDFFile(filename + ext);
     } else if (io_method == IOMethod::Matlab) {
         ext = ".mat";
         readFromMatlabFile(filename + ext, grid_q1, grid_q2, grid_q3);
@@ -5724,7 +5817,8 @@ void Matrix4D<T>::writeToBinaryFile(const std::string& filename) const {
 }
 
 /**
-* Write 4D data to .plt, .pltb or .mat files. No info is written for .pltb file
+* Write 4D data to .plt, .pltb, .nc or .mat files. No info is written for .pltb and .nc files.
+* A .nc file is an input file of the layout `single` on the grid (writeNetCDFInput); only double matrices.
 */
 template<class T>
 void Matrix4D<T>::writeToAnyFile(const std::string& filename, const IOMethod& io_method, const std::string& info) const {
@@ -5735,6 +5829,13 @@ void Matrix4D<T>::writeToAnyFile(const std::string& filename, const IOMethod& io
     } else if (io_method == IOMethod::Binary) {
         ext = ".pltb";
         writeToBinaryFile(filename + ext);
+    } else if (io_method == IOMethod::NetCDF) {
+        if constexpr (std::is_same_v<T, double>) {
+            writeNetCDFInput(filename, plane_array, {size_w, size_x, size_y, size_z});
+        } else {
+            printf("MATRIX_WRITE_ERROR: NetCDF files are written only from double matrices (%s).\n", filename.c_str());
+            exit(EXIT_FAILURE);
+        }
     } else if (io_method == IOMethod::Matlab) {
         ext = ".mat";
         writeToMatlabFile(filename + ext, info);
@@ -5753,6 +5854,8 @@ std::string Matrix4D<T>::getExtByIoMethod(const IOMethod& io_method) const {
         ext = ".pltb";
     } else if (io_method == IOMethod::Matlab) {
         ext = ".mat";
+    } else if (io_method == IOMethod::NetCDF) {
+        ext = ".nc";
     } else {
         printf("IO error: unknown io_method");
         exit(EXIT_FAILURE);
@@ -5818,6 +5921,29 @@ void Matrix4D<T>::readFromBinaryFile(const std::string& filename) {
 }
 
 
+
+/**
+* Read matrix data from a NetCDF input file (docs/netcdf_format.md): layout `single`, or one record of a `series` file
+*
+* \param filename - file to read
+* \param record - the record of a `series` file (third column of its .lst line); -1 for a `single` file
+*/
+template<class T>
+void Matrix4D<T>::readFromNetCDFFile(const std::string& filename, long record) {
+	if (!initialized) {
+		printf("MATRIX_ERROR: Using un-itialized matrix");
+		exit(EXIT_FAILURE);
+	}
+	if constexpr (std::is_same_v<T, double>) {
+		this->name = filename;
+		readNetCDFInput(filename, plane_array, {size_w, size_x, size_y, size_z}, record);
+	} else {
+		printf("MATRIX_LOAD_ERROR: NetCDF files are read only into double matrices (%s).\n", filename.c_str());
+		exit(EXIT_FAILURE);
+	}
+}
+
+
 /**
 * Read 4D data from .plt, .pltb or .mat files containing only one column
 */
@@ -5830,6 +5956,9 @@ void Matrix4D<T>::readFromAnyFile(const std::string& filename, const IOMethod& i
     } else if (io_method == IOMethod::Binary){
         ext = ".pltb";
         readFromBinaryFile(filename + ext);
+    } else if (io_method == IOMethod::NetCDF) {
+        ext = ".nc";
+        readFromNetCDFFile(filename + ext);
     } else if (io_method == IOMethod::Matlab){
         ext = ".mat";
         readFromMatlabFile(filename + ext, 1);
@@ -5852,6 +5981,9 @@ void Matrix4D<T>::readFromAnyFile(const std::string& filename, const IOMethod& i
     } else if (io_method == IOMethod::Binary) {
         ext = ".pltb";
         readFromBinaryFile(filename + ext);
+    } else if (io_method == IOMethod::NetCDF) {
+        ext = ".nc";
+        readFromNetCDFFile(filename + ext);
     } else if (io_method == IOMethod::Matlab) {
         ext = ".mat";
         readFromMatlabFile(filename + ext, grid_w, grid_x, grid_y, grid_z);

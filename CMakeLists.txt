@@ -19,6 +19,8 @@ option(FAST_CONVECTION "Use larger time steps for convection (less accurate)" OF
 option(PYTHON_BINDINGS "Build Python bindings using pybind11" OFF)
 option(SAVE_PSD_LOST_CONV "Save lost PSD during convection step" OFF)
 option(LU_CACHING "Cache LU decompositions during Lapack calls" OFF)
+option(NETCDF_IO "Read and write NetCDF files (io_method = netcdf); needs netcdf-c" OFF)
+option(BUILD_TESTING "Build the C++ unit tests (run with ctest --test-dir <build folder>)" OFF)
 
 # --- Dependencies ---
 find_package(OpenMP)
@@ -30,12 +32,17 @@ if(USE_PPFV)
     include(FindOrDownloadXTensor)
 endif()
 
+if(NETCDF_IO)
+    include(FindNetCDFC) # this defines the target VERB4D::netcdf
+endif()
+
 # --- Source Files ---
 file(GLOB_RECURSE VERB4D_HEADERS src/*.h)
 
 set(VERB4D_SOURCES
     src/VERB4D_Solver.cpp
     src/BuildInfo.cpp
+    src/CustomDate.cpp
     src/Convection_1D_ULTIMATE_QUICKEST6.cpp
     src/Convection_1D_2ndORDER_NONUNIFORM_GRID.cpp
     src/Convection_2D.cpp
@@ -78,7 +85,6 @@ if(DATA_ASSIMILATION)
     message(STATUS "Data Assimilation enabled")
     list(APPEND VERB4D_SOURCES 
         src/MatrixOperations.cpp
-        src/CustomDate.cpp
         src/DataAssimilationHelper.cpp
         src/DataAssimilation.cpp
         src/DataAssimilationConvection.cpp
@@ -88,6 +94,10 @@ endif()
 
 if(USE_PPFV)
     list(APPEND VERB4D_SOURCES src/Diffusion_2D_PPFV.cpp)
+endif()
+
+if(NETCDF_IO)
+    list(APPEND VERB4D_SOURCES src/NetCDFFile.cpp)
 endif()
 
 # --- Main Executable Target ---
@@ -103,6 +113,7 @@ target_compile_definitions(VERB4D_Solver PRIVATE
     $<$<BOOL:${FAST_CONVECTION}>:FAST_CONVECTION>
     $<$<BOOL:${SAVE_PSD_LOST_CONV}>:SAVE_PSD_LOST_CONV>
     $<$<BOOL:${LU_CACHING}>:LU_CACHING>
+    $<$<BOOL:${NETCDF_IO}>:NETCDF_IO>
     $<$<CONFIG:Release>:RELEASE>
     BLAS_TYPE_STRING="${BLAS_TYPE}"
 )
@@ -130,6 +141,10 @@ else()
     message(WARNING "OpenMP not found. VERB4D will be compiled in SERIAL mode.")
 endif()
 
+if(NETCDF_IO)
+    target_link_libraries(VERB4D_Solver PRIVATE VERB4D::netcdf)
+endif()
+
 # --- PPFV ---
 if(USE_PPFV)
     set(PPFV_SOURCES 
@@ -152,6 +167,19 @@ check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
 if(ipo_supported)
     set_property(TARGET VERB4D_Solver PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
     message(STATUS "IPO/LTO enabled for VERB4D_Solver")
+endif()
+
+# --- C++ unit tests (ctest) ---
+if(BUILD_TESTING)
+    enable_testing()
+    add_executable(test_custom_date test/test_custom_date.cpp src/CustomDate.cpp)
+    target_include_directories(test_custom_date PRIVATE src)
+    if(MSVC)
+        target_compile_options(test_custom_date PRIVATE /W4)
+    else()
+        target_compile_options(test_custom_date PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME test_custom_date COMMAND test_custom_date)
 endif()
 
 # --- Python Bindings ---
@@ -181,6 +209,11 @@ if(PYTHON_BINDINGS)
         target_compile_definitions(verb4d_solver PRIVATE USE_PPFV)
         target_link_libraries(verb4d_solver PUBLIC ppfv)
     endif()
+
+    if(NETCDF_IO)
+        target_compile_definitions(verb4d_solver PRIVATE NETCDF_IO)
+        target_link_libraries(verb4d_solver PUBLIC VERB4D::netcdf)
+    endif()
 endif()
 
 # --- Install rules of the pip package (scikit-build-core) ---
@@ -190,7 +223,7 @@ if(SKBUILD)
     set(VERB4D_PACKAGE_DIR verb4d_solver)
 
     # Build options of this package, read by verb4d_solver.build_options
-    foreach(option_name FAST_CONVECTION USE_PPFV DATA_ASSIMILATION DATA_ASSIMILATION_DEBUG LU_CACHING SAVE_PSD_LOST_CONV)
+    foreach(option_name FAST_CONVECTION USE_PPFV DATA_ASSIMILATION DATA_ASSIMILATION_DEBUG LU_CACHING SAVE_PSD_LOST_CONV NETCDF_IO)
         if(${option_name})
             set(${option_name}_PY True)
         else()
@@ -213,7 +246,12 @@ if(SKBUILD)
     else()
         set(VERB4D_RPATH "$ORIGIN")
     endif()
-    set_target_properties(${VERB4D_INSTALL_TARGETS} PROPERTIES INSTALL_RPATH "${VERB4D_RPATH}")
+    # Libraries linked from outside the build tree (e.g. netcdf-c from conda with NETCDF_IO) keep their folder in
+    # the installed runtime path, after the package folder; without it the installed solver can't load them.
+    set_target_properties(${VERB4D_INSTALL_TARGETS} PROPERTIES
+        INSTALL_RPATH "${VERB4D_RPATH}"
+        INSTALL_RPATH_USE_LINK_PATH TRUE
+    )
     install(
         TARGETS ${VERB4D_INSTALL_TARGETS}
         RUNTIME DESTINATION ${VERB4D_PACKAGE_DIR}

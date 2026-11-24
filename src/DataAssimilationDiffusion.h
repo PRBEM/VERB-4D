@@ -42,8 +42,9 @@ class DataAssimilationManagerDiffusion {
                                      const Matrix2D<double>& K,
                                      const std::string& debug_output_folder);
 
-    void assimilate(double start_time,
-                    double end_time,
+    /// start_time, end_time: seconds since 1970-01-01T00:00:00Z
+    void assimilate(int64_t start_time,
+                    int64_t end_time,
                     Matrix4D<double>& PSD,
                     const Matrix4D<double>& DLL,
                     const Matrix4D<double>& G,

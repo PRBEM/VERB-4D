@@ -119,6 +119,7 @@
 #include <chrono>
 #include <cmath>
 #include <ctime>
+#include <filesystem>
 #include <future>
 #include <iomanip>
 #include <iostream>
@@ -127,6 +128,7 @@
 #include <thread>
 
 #include "BuildInfo.h"
+#include "CustomDate.h"
 #include "Convection_2D.h"
 #include "Convection_3D.h"
 #include "Diffusion_1D.h"
@@ -140,6 +142,12 @@
 #include "Matrix.h"
 #include "ReadInitialData.h"
 #include "UpdatableMatrix.h"
+
+#ifdef NETCDF_IO
+#include <optional>
+
+#include "NetCDFFile.h"
+#endif
 
 #ifdef DATA_ASSIMILATION
 #include "DataAssimilationConvection.h"
@@ -176,13 +184,14 @@ using namespace std;
 #define min_V 1e-10
 #define min_Dxx 1e-10
 
-void write_PSD_output(const IOMethod &io_method, const std::string &PSD_filename, const double &time, const Matrix4D<double> PSD, const bool &PSD_time_to_lst, const std::string &output_folder)
+/// Writes PSD at `time` (seconds since 1970-01-01T00:00:00Z), whose MATLAB datenum goes into the file header and PSD.lst
+void write_PSD_output(const IOMethod &io_method, const std::string &PSD_filename, const int64_t time, const Matrix4D<double> PSD, const bool &PSD_time_to_lst, const std::string &output_folder)
 {
     std::ostringstream time_string;
     time_string.precision(5);
     time_string.setf(std::ios::fixed);
     time_string.str("");
-    time_string << time;
+    time_string << CustomDate::from_unix_seconds(time).to_datenum();
 
     PSD.writeToAnyFile(PSD_filename, io_method, time_string.str());
     if (PSD_time_to_lst)
@@ -190,6 +199,54 @@ void write_PSD_output(const IOMethod &io_method, const std::string &PSD_filename
         PSD.writeToLstFile(PSD_filename, io_method, time_string.str(), output_folder);
     }
 }
+
+#ifdef NETCDF_IO
+/**
+ * Opens the output file PSD.nc (docs/netcdf_format.md, "Output") that verb4dpy created without records
+ * before it started the solver. If it doesn't exist, or holds records of an earlier run, the solver warns
+ * and creates it with the grid, time and PSD only.
+ */
+netcdf::PSDOutput open_PSD_netcdf_output(const std::string &path)
+{
+    try
+    {
+        const netcdf::GridAxes &grid = netcdf::referenceGrid();
+        if (std::filesystem::exists(path))
+        {
+            netcdf::PSDOutput output = netcdf::PSDOutput::open(path, grid);
+            if (output.records() == 0)
+                return output;
+            Logger::warning << path << " holds " << output.records() << " records of an earlier run, so it was not created for this run "
+                            << "(verb4dpy creates it before it starts the solver). Creating it again with the grid, time and PSD only." << std::endl;
+        }
+        else
+        {
+            Logger::warning << path << " does not exist: it was not created before the solver started (verb4dpy does that). "
+                            << "Creating it with the grid, time and PSD only (no energy, pitch angle, particle species or satellite data)." << std::endl;
+        }
+        return netcdf::PSDOutput::create(path, grid);
+    }
+    catch (const std::exception &e)
+    {
+        Logger::error << "Cannot open the output file: " << e.what() << std::endl;
+        exit(EXIT_FAILURE);
+    }
+}
+
+/// Appends the record of PSD at `time` (seconds since 1970-01-01T00:00:00Z) to PSD.nc
+void write_PSD_netcdf_output(netcdf::PSDOutput *output, const int64_t time, const Matrix4D<double> PSD)
+{
+    try
+    {
+        output->append(time, PSD.plane_array);
+    }
+    catch (const std::exception &e)
+    {
+        Logger::error << "Cannot write the output: " << e.what() << std::endl;
+        exit(EXIT_FAILURE);
+    }
+}
+#endif
 
 int main(int argc, char *argv[])
 {
@@ -275,15 +332,9 @@ int main(int argc, char *argv[])
     // Parameters input
     int P_size, R_size, V_size, K_size, L_size;
 
-    // time step
-    int output_step;
-    long int it_total, it_first = 1;
-
-    double dt = 1.0 / 24; // 1-hour time interval
-    double sub_dt_diffusion = 1.0 / 24;
-    double time_output = -1; // 1-hour time interval
-    double time_total = 4;   // in days
-    double time_first = 0;
+    // time steps: the times and time steps of parameters.ini in whole seconds; it_first is the number of the first step
+    TimeParameters time_parameters;
+    long int it_total, output_step, it_first = 1;
     int max_threads = omp_get_num_threads();
     bool minimal_output = false;
 
@@ -312,7 +363,7 @@ int main(int argc, char *argv[])
     // Read all the inputs - store them into variables
     // These inputs come from the matlab files that are generated when running Conv_Dif.m examples
     initialLoad = ReadInitialData(
-        minimal_output, inputFolder, outputFolder, argc, argv, time_total, dt, sub_dt_diffusion, time_output, time_first, it_first, max_threads,
+        minimal_output, inputFolder, outputFolder, argc, argv, time_parameters, it_first, max_threads,
         inversion_method, io_method, PSD0_io_method, density_saturation, include_boundary, Vl_BC_from_convection, Vu_BC_from_convection, run_remapping, run_convection,
         run_radial_diffusion, run_local_diffusion, run_coulomb_collision, positive_PSD, PSD_time_to_lst,
         PSD, P, R, V, K, L,
@@ -327,6 +378,13 @@ int main(int argc, char *argv[])
         Logger::error << "Error: ReadInitialData return false. Check the initial files." << std::endl;
         exit(EXIT_FAILURE);
     }
+
+    // The steps are scheduled in whole seconds since 1970-01-01T00:00:00Z, so that the step times are exact;
+    // the physics gets the time steps in days
+    const int64_t time_first = time_parameters.time_first;
+    const int64_t dt_seconds = time_parameters.time_step;
+    const double dt = dt_seconds / 86400.0;
+    const double sub_dt_diffusion = time_parameters.diffusion_sub_time_step / 86400.0;
 
     if (minimal_output)
     {
@@ -389,13 +447,8 @@ int main(int argc, char *argv[])
     // to account for adiabatic transport if L-star changes
     L_copy = L;
 
-    // minimum step is 1 hour
-    it_total = (long)(it_first + round(double(time_total) / dt)); // total number of hours given it_first offset
-    output_step = (int)round(double(time_output) / dt);
-    if (output_step < 1)
-    {
-        output_step = 1;
-    }
+    it_total = it_first + time_parameters.total_steps;
+    output_step = time_parameters.output_steps;
 
     // logs the timestep and output step information
     Logger::message << std::endl;
@@ -403,13 +456,30 @@ int main(int argc, char *argv[])
     Logger::message << std::setw(57) << "Time step info" << std::endl;
     Logger::writeSeparator();
 
-    Logger::message << "Total time " << time_total << ". Time step " << dt << " (" << it_total << " steps)." << std::endl;
+    Logger::message << "Start time " << CustomDate::from_unix_seconds(time_first + (it_first - 1) * dt_seconds).to_string()
+                    << ", end time " << CustomDate::from_unix_seconds(time_first + (it_total - 1) * dt_seconds).to_string() << std::endl;
+    Logger::message << "Total time " << time_parameters.total_steps * dt_seconds << " s. Time step " << dt_seconds << " s (" << it_total << " steps)." << std::endl;
     Logger::message << "Output each " << output_step << " step. " << std::endl;
 
+    // With io_method = netcdf the PSD output goes to PSD.nc (docs/netcdf_format.md, "Output");
+    // lost_conv_PSD_* are still written as binary (.pltb), see phase N3.3 of the NetCDF plan.
+    const IOMethod output_io_method = io_method == IOMethod::NetCDF ? IOMethod::Binary : io_method;
+
+    // The initial PSD: PSD0.plt with the grid columns, otherwise PSD0.pltb, PSD0.nc (layout single) or PSD0.mat
     if (PSD0_io_method == IOMethod::ASCII)
         PSD.writeToFile(outputFolder + "PSD0.plt", P, R, V, K);
-    else if (PSD0_io_method == IOMethod::Binary)
-        PSD.writeToBinaryFile(outputFolder + "PSD0.pltb");
+    else
+        PSD.writeToAnyFile(outputFolder + "PSD0", PSD0_io_method, "PSD0");
+
+#ifdef NETCDF_IO
+    // Declared before output_writer, so that it is closed after the last record is written
+    std::optional<netcdf::PSDOutput> PSD_netcdf_output;
+    if (io_method == IOMethod::NetCDF)
+    {
+        PSD_netcdf_output.emplace(open_PSD_netcdf_output(outputFolder + "PSD.nc"));
+        Logger::message << "Writing the output to " << outputFolder << "PSD.nc" << std::endl;
+    }
+#endif
 
     // Output zero step - writing PSD_0 file
     std::future<void> output_writer;
@@ -420,7 +490,12 @@ int main(int argc, char *argv[])
 
     PSD_filename << outputFolder << "PSD_" << std::setw(5) << std::setfill('0') << 0;
     Logger::debug << "Writing results: " << PSD_filename.str() << std::endl;
-    output_writer = std::async(std::launch::async, write_PSD_output, io_method, PSD_filename.str(), time_first, PSD, PSD_time_to_lst, outputFolder);
+#ifdef NETCDF_IO
+    if (PSD_netcdf_output)
+        output_writer = std::async(std::launch::async, write_PSD_netcdf_output, &*PSD_netcdf_output, time_first, PSD);
+    else
+#endif
+        output_writer = std::async(std::launch::async, write_PSD_output, output_io_method, PSD_filename.str(), time_first, PSD, PSD_time_to_lst, outputFolder);
 
     // When to apply loss term:
     // It's better to apply it during pitch-angle diffusion, unless we don't have any pitch-angle diffusion
@@ -482,7 +557,7 @@ int main(int argc, char *argv[])
     }
 
     // Indexers to keep track of P,R,V,K,L
-    double time_current = time_first - dt;
+    int64_t time_current = time_first - dt_seconds;
 
     // variables to show the progress of calculation
     int progress_count, progress_total;
@@ -558,12 +633,69 @@ int main(int argc, char *argv[])
     Logger::message << std::setw(55) << "Main loop" << std::endl;
     Logger::writeSeparator();
 
+    // Reads the inputs of the step at `time` (.pltb and .nc files) into their original arrays, while this step computes.
+    // Must call prefetch() on the same matrices, with the same grids and conditions, as the updates in the loop do.
+    auto prefetch_inputs = [&](int64_t time)
+    {
+        if (run_remapping)
+        {
+            L.prefetch(time, P, R, V, K);
+            G_local.prefetch(time, P, R, V, K);
+            G_radial.prefetch(time, P, R, V, K);
+            G_conv.prefetch(time, P, R, V, K);
+        }
+        if ((3 < P_size || 3 < R_size) && run_convection)
+        {
+            VP.prefetch(time, P, R, V, K);
+            VR.prefetch(time, P, R, V, K);
+        }
+        if ((3 < V_size) && run_coulomb_collision)
+            VV.prefetch(time, P, R, V, K);
+        if ((3 < L_size) && (run_radial_diffusion))
+            DLL.prefetch(time, P, L, V, K);
+        if ((3 < V_size && 3 < K_size) && (run_local_diffusion))
+        {
+            DVV.prefetch(time, P, R, V, K);
+            DVK.prefetch(time, P, R, V, K);
+            DKK.prefetch(time, P, R, V, K);
+        }
+        Sources.prefetch(time, P, R, V, K);
+        Losses_local.prefetch(time, P, R, V, K);
+        Losses_radial.prefetch(time, P, R, V, K);
+        Losses_conv.prefetch(time, P, R, V, K);
+        if (R_size > 3)
+        {
+            Rl_BC.prefetch(time, P_lowerR, V_lowerR, K_lowerR);
+            Ru_BC.prefetch(time, P_upperR, V_upperR, K_upperR);
+        }
+        if (L_size > 3)
+        {
+            Ll_BC.prefetch(time, P_lowerR, V_lowerR, K_lowerR);
+            Lu_BC.prefetch(time, P_upperR, V_upperR, K_upperR);
+        }
+        if (V_size > 3)
+        {
+            Vl_BC.prefetch(time, P_lowerV, R_lowerV, K_lowerV);
+            Vu_BC.prefetch(time, P_upperV, R_upperV, K_upperV);
+        }
+        if (K_size > 3)
+        {
+            Kl_BC.prefetch(time, P_lowerK, R_lowerK, V_lowerK);
+            Ku_BC.prefetch(time, P_upperK, R_upperK, V_upperK);
+        }
+    };
+    std::future<void> input_prefetch;
+
     // Main loop
     // Start time
     for (long int it = it_first; it < it_total; it++)
     {
+        // The inputs of this step may still be read by the prefetch started in the last step
+        if (input_prefetch.valid())
+            input_prefetch.get();
         // update time by dt every iteration
-        time_current = time_first + it * dt;
+        time_current = time_first + it * dt_seconds;
+        const std::string time_current_string = CustomDate::from_unix_seconds(time_current).to_string();
 
         if (minimal_output)
         {
@@ -571,12 +703,12 @@ int main(int argc, char *argv[])
             {
                 std::cout << "\r";
             }
-            std::cout << std::fixed << std::setprecision(6) << std::setw(30) << "Time[" << it << "/" << it_total << "]: " << time_current << " (days)" << std::flush;
+            std::cout << std::setw(30) << "Time[" << it << "/" << it_total << "]: " << time_current_string << std::flush;
         }
         else
         {
             Logger::message << std::endl
-                            << std::setprecision(15) << "Time[" << it << "/" << it_total << "]: " << time_current << " (days)" << std::endl;
+                            << "Time[" << it << "/" << it_total << "]: " << time_current_string << std::endl;
         }
 
         // Update boundary conditions and diffusion coefficients
@@ -801,6 +933,10 @@ int main(int argc, char *argv[])
             Logger::error << "The computation would be unstable." << std::endl;
             exit(EXIT_FAILURE);
         }
+
+        // Read the inputs of the next step while this one computes
+        if (it + 1 < it_total)
+            input_prefetch = std::async(std::launch::async, prefetch_inputs, time_first + (it + 1) * dt_seconds);
 
         // ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
         // COLOUMB CONVECTION WITH CONVECTION IN P, R and V
@@ -1338,11 +1474,11 @@ int main(int argc, char *argv[])
 #ifdef DATA_ASSIMILATION
         if (run_convection)
         {
-            daManagerConvection.assimilate(time_current, time_current + dt, PSD, VP, VR, has_VX_updated, Sources, SaturationDensity, dt);
+            daManagerConvection.assimilate(time_current, time_current + dt_seconds, PSD, VP, VR, has_VX_updated, Sources, SaturationDensity, dt);
         }
         else
         {
-            daManagerDiffusion.assimilate(time_current, time_current + dt, PSD, DLL, G_radial, Ll_BC, Lu_BC, Ll_BC_type, Lu_BC_type, dt);
+            daManagerDiffusion.assimilate(time_current, time_current + dt_seconds, PSD, DLL, G_radial, Ll_BC, Lu_BC, Ll_BC_type, Lu_BC_type, dt);
         }
         if (positive_PSD)
         {
@@ -1362,18 +1498,23 @@ int main(int argc, char *argv[])
             Logger::debug << std::endl
                           << "Writing results: " << PSD_filename.str() << std::endl;
 
-            output_writer = std::async(std::launch::async, write_PSD_output, io_method, PSD_filename.str(), time_current, PSD, PSD_time_to_lst, outputFolder);
+#ifdef NETCDF_IO
+            if (PSD_netcdf_output)
+                output_writer = std::async(std::launch::async, write_PSD_netcdf_output, &*PSD_netcdf_output, time_current, PSD);
+            else
+#endif
+                output_writer = std::async(std::launch::async, write_PSD_output, output_io_method, PSD_filename.str(), time_current, PSD, PSD_time_to_lst, outputFolder);
 
 #ifdef SAVE_PSD_LOST_CONV
             std::ostringstream PSD_lost_filename, time_string;
             time_string.str("");
-            time_string << time_current;
+            time_string << CustomDate::from_unix_seconds(time_current).to_datenum();
 
             PSD_lost_filename.str("");
             PSD_lost_filename << outputFolder << "lost_conv_PSD_" << std::setw(5) << std::setfill('0') << int(it / output_step);
             Logger::debug << std::endl
                           << "Writing results: " << PSD_lost_filename.str() << std::endl;
-            PSD_lost_conv.writeToAnyFile(PSD_lost_filename.str(), io_method, time_string.str());
+            PSD_lost_conv.writeToAnyFile(PSD_lost_filename.str(), output_io_method, time_string.str());
 #endif
         }
     }

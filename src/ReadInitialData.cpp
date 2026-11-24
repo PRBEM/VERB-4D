@@ -13,7 +13,15 @@
 
 #include "ReadInitialData.h"
 #include "BoundaryConditionType.hpp"
+#include <cmath>
 #include <filesystem>
+#include <stdexcept>
+
+#include "CustomDate.h"
+
+#ifdef NETCDF_IO
+#include "NetCDFFile.h"
+#endif
 
 using namespace std;
 
@@ -81,6 +89,12 @@ void AllocateMemory(Matrix4D<double> &PSD,
 	L_LBC.AllocateMemory(P_size, V_size, K_size);
 	L_UBC.AllocateMemory(P_size, V_size, K_size);
 
+	// Matrix3D::AllocateMemory leaves the values uninitialized (outside DEBUG_MODE). A boundary whose .tab file is
+	// empty is never read, so it must have a defined value: zero, what verb4dpy writes for these boundaries.
+	for (Matrix3D<double>* BC : {&P_LBC, &P_UBC, &R_LBC, &R_UBC, &V_LBC, &V_UBC, &K_LBC, &K_UBC, &L_LBC, &L_UBC}) {
+		*BC = 0.0;
+	}
+
 }
 
 /// THIS FUNCTION IS NOT USED ANYWHERE
@@ -122,12 +136,136 @@ bool does_file_exist(std::string file_name, IOMethod io_method) {
         ext = ".pltb";
     } else if (io_method == IOMethod::Matlab){
         ext = ".mat";
+    } else if (io_method == IOMethod::NetCDF){
+        ext = ".nc";
     } else {
         printf("IO error: unknown io_method");
         exit(EXIT_FAILURE);
     }
 
 	return std::filesystem::exists(file_name + ext);
+}
+
+namespace {
+
+[[noreturn]] void exitWithParameterError(const string &message) {
+	Logger::error << "parameters.ini: " << message << endl;
+	exit(EXIT_FAILURE);
+}
+
+/// A duration of parameters.ini in whole seconds, and whether it was given with the key in seconds
+struct Duration {
+	int64_t seconds;
+	bool in_seconds;
+};
+
+/**
+ * Reads the duration `key`: either `key_seconds` in whole seconds or `key` in days (the old key, rounded to the
+ * nearest second). Returns false if neither is given; exits if both are, or if the value is not valid.
+ */
+bool readDuration(Parameters &parameters, const string &key, Duration &duration) {
+	const string seconds_key = key + "_seconds";
+	string days_value, seconds_value;
+	const bool days_given = parameters.getExactParameter(key, days_value);
+	const bool seconds_given = parameters.getExactParameter(seconds_key, seconds_value);
+	if (days_given && seconds_given) {
+		exitWithParameterError("sets both " + key + " (days) and " + seconds_key + "; set only one of them");
+	}
+	if (seconds_given) {
+		size_t parsed = 0;
+		double seconds = 0;
+		try {
+			seconds = std::stod(seconds_value, &parsed);
+		} catch (const std::exception &) {
+			parsed = 0;
+		}
+		if (parsed == 0 || parsed != seconds_value.size() || !std::isfinite(seconds) || seconds != std::round(seconds) ||
+		    std::fabs(seconds) > 9e15) {
+			exitWithParameterError(seconds_key + " = " + seconds_value + " is not a whole number of seconds");
+		}
+		duration = {static_cast<int64_t>(seconds), true};
+		return true;
+	}
+	if (days_given) {
+		// as getParameter reads a number (trailing text is ignored, as before)
+		double days = 0;
+		std::stringstream stream(days_value);
+		if (!(stream >> days) || !std::isfinite(days)) {
+			exitWithParameterError(key + " = " + days_value + " is not a number of days");
+		}
+		duration = {std::llround(days * 86400.0), false};
+		return true;
+	}
+	return false;
+}
+
+/// The number of time steps in `duration` (key `key`): exact for a duration in seconds, rounded for one in days
+long stepsIn(const Duration &duration, const string &key, int64_t time_step) {
+	if (duration.in_seconds) {
+		if (duration.seconds % time_step != 0) {
+			exitWithParameterError(key + "_seconds = " + std::to_string(duration.seconds) +
+			                       " is not a multiple of the time step of " + std::to_string(time_step) + " s");
+		}
+		return static_cast<long>(duration.seconds / time_step);
+	}
+	return static_cast<long>(std::llround(static_cast<double>(duration.seconds) / static_cast<double>(time_step)));
+}
+
+}  // namespace
+
+/**
+ * Reads the time settings of parameters.ini (and of the command line):
+ * - time_first: an ISO 8601 UTC time YYYY-MM-DDTHH:MM:SSZ or a MATLAB datenum (rounded to the nearest second)
+ * - time_step, time_total, time_output, diffusion_sub_time_step: each either in days (the old keys, rounded to the
+ *   nearest second) or in whole seconds (the same key with _seconds, e.g. time_step_seconds), not both.
+ *   time_total_seconds and time_output_seconds must be multiples of the time step; with the old keys in days the
+ *   number of steps is rounded.
+ * The defaults are those of the solver before: time_first = 0 (datenum), time_step 1 hour, time_total 4 days,
+ * an output at every step, diffusion_sub_time_step = time_step.
+ */
+static TimeParameters readTimeParameters(Parameters &parameters) {
+	TimeParameters time_parameters;
+
+	string time_first_value;
+	try {
+		time_parameters.time_first = parameters.getExactParameter("time_first", time_first_value)
+		                                 ? CustomDate::from_time_field(time_first_value).unix_seconds()
+		                                 : CustomDate(0.0).unix_seconds();
+	} catch (const std::invalid_argument &e) {
+		exitWithParameterError(string("time_first: ") + e.what());
+	}
+
+	Duration time_step{3600, false};
+	readDuration(parameters, "time_step", time_step);
+	if (time_step.seconds <= 0) {
+		exitWithParameterError("the time step must be at least 1 s, not " + std::to_string(time_step.seconds) + " s");
+	}
+	time_parameters.time_step = time_step.seconds;
+
+	Duration sub_time_step = time_step;
+	readDuration(parameters, "diffusion_sub_time_step", sub_time_step);
+	if (sub_time_step.seconds <= 0) {
+		exitWithParameterError("the diffusion sub time step must be at least 1 s, not " + std::to_string(sub_time_step.seconds) + " s");
+	}
+	time_parameters.diffusion_sub_time_step = sub_time_step.seconds;
+
+	Duration time_total{4 * 86400, false};
+	readDuration(parameters, "time_total", time_total);
+	time_parameters.total_steps = stepsIn(time_total, "time_total", time_step.seconds);
+
+	Duration time_output{0, false};
+	if (readDuration(parameters, "time_output", time_output)) {
+		if (time_output.in_seconds && time_output.seconds <= 0) {
+			exitWithParameterError("time_output_seconds must be positive, not " + std::to_string(time_output.seconds));
+		}
+		time_parameters.output_steps = stepsIn(time_output, "time_output", time_step.seconds);
+	}
+	// as before: an output at every step if time_output is missing or shorter than half a time step
+	if (time_parameters.output_steps < 1) {
+		time_parameters.output_steps = 1;
+	}
+
+	return time_parameters;
 }
 
 //bool ReadInitialData(string InputFolder,
@@ -151,7 +289,7 @@ bool does_file_exist(std::string file_name, IOMethod io_method) {
 * \param OutputFolder - Folder to write output to
 * \param argc - number of arguments given
 * \param argv - array of string arguments inputted
-* \param time_total,step,output,first - time variables for calculations
+* \param time_parameters - time_first, the time steps, and the number of steps to compute and between outputs
 * \param max_threads - number of threads that can be used
 * \param inversion_method - tool for doing calculations, usually Lapack
 * \param PSD - Phase Space Density Matrix
@@ -165,7 +303,7 @@ bool does_file_exist(std::string file_name, IOMethod io_method) {
 * \param Sources, Losses - matrices for calculating Sources and Losses(loss cone)
 */
 bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFolder, int argc, char* argv[],
-	double &time_total, double &time_step, double &diffusion_sub_time_step, double &time_output, double &time_first, long int &it_first, int &max_threads,
+	TimeParameters &time_parameters, long int &it_first, int &max_threads,
 	InversionMethod &inversion_method, IOMethod &io_method, IOMethod &PSD0_io_method, DensitySaturation &density_saturation,
 	bool &include_boundary, bool &Vl_BC_from_convection, bool &Vu_BC_from_convection, bool &run_remapping,
 	bool &run_convection, bool &run_radial_diffusion, bool &run_local_diffusion, bool &run_coulomb_collision, bool &positive_PSD, bool &PSD_time_to_lst,
@@ -198,13 +336,9 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
 	Logger::writeSeparator();
 
 	parameters.getParameter("minimal_output", minimal_output);
-	parameters.getParameter("time_total", time_total);
-	parameters.getParameter("time_step", time_step);
-	if (not parameters.getParameter("diffusion_sub_time_step", diffusion_sub_time_step)) diffusion_sub_time_step = time_step;
-	parameters.getParameter("time_output", time_output);
+	time_parameters = readTimeParameters(parameters);
 	parameters.getParameter("max_threads", max_threads);
 
-	parameters.getParameter("time_first", time_first);
 	parameters.getParameter("it_first", it_first);
 
 	parameters.getParameter("inversion_method", inversion_method);
@@ -225,8 +359,8 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
 	parameters.getParameter("run_coulomb_collision", run_coulomb_collision);
     parameters.getParameter("positive_PSD", positive_PSD);
 
-	parameters.getParameter("PSD0_io_method", PSD0_io_method);	
-	parameters.getParameter("PSD_time_to_lst", PSD_time_to_lst);	
+	const bool PSD0_io_method_given = parameters.getParameter("PSD0_io_method", PSD0_io_method);
+	parameters.getParameter("PSD_time_to_lst", PSD_time_to_lst);
 
     parameters.getParameter("density_saturation", density_saturation);
 
@@ -241,6 +375,12 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
         io_method = IOMethod::Matlab;
     }
 
+    // The copy of the initial PSD in the output folder (PSD0.*) has the format of the other files,
+    // unless PSD0_io_method is given
+    if (!PSD0_io_method_given){
+        PSD0_io_method = io_method;
+    }
+
 #if !(MATLAB_CAPABLE)
 {
 	if (io_method == IOMethod::Matlab){
@@ -250,12 +390,61 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
 }
 #endif
 
-	// If a binary grid file grid.pltb has been provided in the input folder,
+#ifndef NETCDF_IO
+	if (io_method == IOMethod::NetCDF || PSD0_io_method == IOMethod::NetCDF) {
+		Logger::error << "io_method = netcdf, but this solver was built without NetCDF support. "
+			<< "Rebuild it with the CMake option -DNETCDF_IO=ON (needs netcdf-c)." << endl;
+		exit(EXIT_FAILURE);
+	}
+#endif
+
+	// With io_method = netcdf, read the grid from grid.nc (the 1D axes P, R, V, K, docs/netcdf_format.md).
+	// Otherwise, if a binary grid file grid.pltb has been provided in the input folder,
 	// read the grid from this file, otherwise try to open the ascii file grid.plt
     // Binary grid files start with the 4 grid sizes as 32 bit integers in order P, R, V, K
 	// followed by 4 * (P*R*V*K) doubles representing the P,R,V,K mesh grid
-	std::ifstream input {InputFolder + "grid.pltb", std::ios::binary};
-	if(input.is_open())
+	std::ifstream input;
+	if (io_method != IOMethod::NetCDF) {
+		input.open(InputFolder + "grid.pltb", std::ios::binary);
+	}
+	if (io_method == IOMethod::NetCDF)
+	{
+#ifdef NETCDF_IO
+		netcdf::GridAxes axes;
+		try {
+			axes = netcdf::readGrid(InputFolder + "grid.nc");
+		} catch (const std::exception& e) {
+			Logger::warning << "Cannot read the grid: " << e.what() << endl;
+			return false;
+		}
+		P_size = static_cast<int>(axes.P.size());
+		R_size = static_cast<int>(axes.R.size());
+		V_size = static_cast<int>(axes.V.size());
+		K_size = static_cast<int>(axes.K.size());
+		L_size = R_size;
+
+		AllocateMemory(
+			PSD, P, R, V, K, L,
+			P_size, R_size, V_size, K_size,
+			PSD_l_P, PSD_u_P, PSD_l_R, PSD_u_R, PSD_l_V, PSD_u_V, PSD_l_K, PSD_u_K, PSD_l_L, PSD_u_L,
+			DLL, DVV, DVK, DKK,	VP, VL,
+			G_local, G_radial, G_conv, Sources, Losses_local, Losses_conv
+		);
+		Logger::message << "P_size = " << P_size << ", R_size = " << R_size << ", V_size = " << V_size << ", K_size = " << K_size << endl;
+
+		// The 4D grid matrices, as np.meshgrid(P, R, V, K, indexing="ij") in verb4dpy
+		for (int p = 0; p < P_size; p++)
+			for (int r = 0; r < R_size; r++)
+				for (int v = 0; v < V_size; v++)
+					for (int k = 0; k < K_size; k++) {
+						P[p][r][v][k] = axes.P[p];
+						R[p][r][v][k] = axes.R[r];
+						V[p][r][v][k] = axes.V[v];
+						K[p][r][v][k] = axes.K[k];
+					}
+#endif
+	}
+	else if(input.is_open())
 	{
 		int32_t buffer_int32[4];
 		if(!input.read((char*)buffer_int32, sizeof(int32_t) * 4))
@@ -345,6 +534,18 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
 		K.readFromFile(InputFolder + "grid.plt",  4);
 	}
 
+#ifdef NETCDF_IO
+	// NetCDF input files are checked against the grid, whichever file the grid was read from
+	{
+		netcdf::GridAxes grid;
+		for (int p = 0; p < P_size; p++) grid.P.push_back(P[p][0][0][0]);
+		for (int r = 0; r < R_size; r++) grid.R.push_back(R[0][r][0][0]);
+		for (int v = 0; v < V_size; v++) grid.V.push_back(V[0][0][v][0]);
+		for (int k = 0; k < K_size; k++) grid.K.push_back(K[0][0][0][k]);
+		netcdf::setReferenceGrid(grid);
+	}
+#endif
+
 	Logger::message << std::endl;
 	Logger::writeSeparator();
 	Logger::message << std::setw(66) << "Lstar and diffusion coefficients" << std::endl;
@@ -355,12 +556,16 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
         L.readFromAnyFile(InputFolder + "Lstar", io_method, P, R, V, K);
 	}
 
-	L.update(time_first, P, R, V, K); // Load L-star so it'll be available
+	L.update(time_parameters.time_first, P, R, V, K); // Load L-star so it'll be available
 	
 	IOMethod psd0_format = IOMethod::ASCII;
     if(std::filesystem::exists(InputFolder + initial_PSD + ".pltb"))
 	{
 		psd0_format = IOMethod::Binary;
+	}
+	else if(std::filesystem::exists(InputFolder + initial_PSD + ".nc"))
+	{
+		psd0_format = IOMethod::NetCDF;
 	}
     PSD.readFromAnyFile(InputFolder + initial_PSD, psd0_format);
 
@@ -445,9 +650,9 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
 		}
 	}
 
-	G_local.update(time_first, P, R, V, K);
-	G_radial.update(time_first, P, R, V, K);
-	G_conv.update(time_first, P, R, V, K);
+	G_local.update(time_parameters.time_first, P, R, V, K);
+	G_radial.update(time_parameters.time_first, P, R, V, K);
+	G_conv.update(time_parameters.time_first, P, R, V, K);
 
 	Logger::message << std::endl;
 	Logger::writeSeparator();
@@ -480,7 +685,7 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
 	        Losses_local.readFromAnyFile(InputFolder + "Losses_losscone", io_method, P, R, V, K);			
 		}
 		
-		if (std::filesystem::exists("Losses_radial.tab")) {
+		if (std::filesystem::exists(InputFolder + "Losses_radial.tab")) {
 			Losses_radial.AllocateMemory(P_size, R_size, V_size, K_size);
 			Losses_radial.readFromIniFile(InputFolder + "Losses_radial.tab", P, R, V, K);
 		}
@@ -572,9 +777,9 @@ bool ReadInitialData(bool &minimal_output, string &InputFolder, string &OutputFo
 	Logger::message << "Vl_BC = " << Vl_BC_type << "; Vu_BC = " << Vu_BC_type << ";" << endl;
 	Logger::message << "Kl_BC = " << Kl_BC_type << "; Ku_BC = " << Ku_BC_type << ";" << endl;
 
-	// Create new PSD.lst file if PSD_time_to_lst == "true"
+	// Create new PSD.lst file if PSD_time_to_lst == "true"; with io_method = netcdf the times are in PSD.nc
 	// TODO: Add validation that the file was created
-	if (PSD_time_to_lst)
+	if (PSD_time_to_lst && io_method != IOMethod::NetCDF)
 	{
 		Logger::message << "Creating new PSD.lst file" << endl;
 		std::ofstream PSD_lst_file(OutputFolder + "PSD.lst");

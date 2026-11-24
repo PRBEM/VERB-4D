@@ -43,7 +43,8 @@ class DataAssimilationManagerConvection {
                                       const Matrix2D<double>& K,
                                       const std::string& debug_output_folder);
 
-    void assimilate(double start_time, double end_time, Matrix4D<double>& PSD,
+    /// start_time, end_time: seconds since 1970-01-01T00:00:00Z
+    void assimilate(int64_t start_time, int64_t end_time, Matrix4D<double>& PSD,
                     const Matrix4D<double>& VP, const Matrix4D<double>& VR,
                     const bool has_VX_updated,
                     const Matrix4D<double> &SaturationDensity,

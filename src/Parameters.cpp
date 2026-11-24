@@ -160,6 +160,47 @@ bool Parameters::getParameter(std::string parameterName, T &variable, bool mustB
 
 }
 
+namespace {
+
+std::string trim(const std::string& s) {
+	const char* whitespace = " \t\r\n";
+	const size_t first = s.find_first_not_of(whitespace);
+	if (first == std::string::npos) return "";
+	return s.substr(first, s.find_last_not_of(whitespace) - first + 1);
+}
+
+/// Sets value and returns true if line is "key = value" with key == parameterName
+bool exactKeyValue(const std::string& line, const std::string& parameterName, std::string& value) {
+	if (line.empty() || line[0] == '#') return false;
+	const size_t equals = line.find('=');
+	if (equals == std::string::npos || trim(line.substr(0, equals)) != parameterName) return false;
+	value = trim(line.substr(equals + 1));
+	return true;
+}
+
+}
+
+bool Parameters::getExactParameter(const std::string& parameterName, std::string& value) {
+	parametersFile.clear();
+	parametersFile.seekg(0, std::ios::beg);
+
+	bool found = false;
+	for (const std::string& argument : this->argv) {
+		if (exactKeyValue(argument, parameterName, value)) {
+			found = true;
+			break;
+		}
+	}
+	std::string line;
+	while (!found && std::getline(parametersFile, line)) {
+		found = exactKeyValue(line, parameterName, value);
+	}
+	if (found) {
+		Logger::message << parameterName << " = " << value << std::endl;
+	}
+	return found;
+}
+
 //////////////////////////////////////////
 // Implementations
 //////////////////////////////////////////
@@ -230,6 +271,8 @@ void stringToValue(const std::string& parameter_value_string, IOMethod& variable
 		variable = IOMethod::Binary;
 	} else if (iequals(parameter_value_string, "ascii")) {
 		variable = IOMethod::ASCII;
+	} else if (iequals(parameter_value_string, "netcdf")) {
+		variable = IOMethod::NetCDF;
 	} else {
 		printf("Encountered invalid value for io method parameter: %s\n", parameter_value_string.c_str());
 		exit(EXIT_FAILURE);

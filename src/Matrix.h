@@ -336,6 +336,7 @@ public:
 
     virtual void writeToBinaryFile(const std::string& filename) const;
     virtual void readFromBinaryFile(const std::string& filename);
+    virtual void readFromNetCDFFile(const std::string& filename, long record = -1);
 
     virtual void writeToAnyFile(const std::string& filename, const IOMethod& io_method, const std::string& info) const;
     virtual void readFromAnyFile(const std::string& filename, const IOMethod& io_method);
@@ -468,6 +469,9 @@ public:
 
     virtual void writeToBinaryFile(const std::string& filename) const;
     virtual void readFromBinaryFile(const std::string& filename);
+    /// Reads a NetCDF input file (docs/netcdf_format.md; needs NETCDF_IO): a file of the layout `single`, or
+    /// with `record` >= 0 that record of a file of the layout `series`
+    virtual void readFromNetCDFFile(const std::string& filename, long record = -1);
 
     virtual void writeToAnyFile(const std::string& filename, const IOMethod& io_method, const std::string& info) const;
     virtual void readFromAnyFile(const std::string& filename, const IOMethod& io_method);

@@ -15,6 +15,10 @@
 
 #include "UpdatableMatrix.h"
 
+#include <stdexcept>
+
+#include "CustomDate.h"
+
 #define UPDATE_EXT ".lst"
 
 using namespace std;
@@ -69,12 +73,27 @@ void MatrixAllocateMemory(Matrix4D<double> &M, int size_Q1, int size_Q2, int siz
 
 // Reading from a file
 
+/// True if `filename` ends with `extension`.
+static bool has_extension(const string& filename, const string& extension) {
+	return filename.size() >= extension.size()
+		&& filename.compare(filename.size() - extension.size(), extension.size(), extension) == 0;
+}
+
 /**
 * Reading from a file using `Matrix1D::readFromFile(string filename, const Matrix1D< T > grid_x)`
 *
 * Only using Q1
 */
-void MatrixReadFromFile(Matrix1D<double> &M, string data_filename, const Matrix1D<double>& Q1, [[maybe_unused]] const Matrix1D<double>& Q2, [[maybe_unused]] const Matrix1D<double>& Q3, [[maybe_unused]] const Matrix1D<double>& Q4) {
+/// Stops the program if a record is given for a file that is not a NetCDF series file.
+static void checkNoRecord(const string& data_filename, long record) {
+	if (record >= 0) {
+		Logger::error << data_filename << ": a record (" << record << ") is given in the .lst file, but only NetCDF series files (.nc) have records" << endl;
+		exit(EXIT_FAILURE);
+	}
+}
+
+void MatrixReadFromFile(Matrix1D<double> &M, string data_filename, const Matrix1D<double>& Q1, [[maybe_unused]] const Matrix1D<double>& Q2, [[maybe_unused]] const Matrix1D<double>& Q3, [[maybe_unused]] const Matrix1D<double>& Q4, long record = -1) {
+	checkNoRecord(data_filename, record);
 	if (data_filename.substr(data_filename.length() - 4 ,4) == ".mat")
 		M.Matrix1D<double>::readFromMatlabFile(data_filename, Q1);
 	else
@@ -84,7 +103,8 @@ void MatrixReadFromFile(Matrix1D<double> &M, string data_filename, const Matrix1
 *
 * Only using Q1, Q2
 */
-void MatrixReadFromFile(Matrix2D<double> &M, string data_filename, const Matrix2D<double>& Q1, const Matrix2D<double>& Q2, [[maybe_unused]] const Matrix2D<double>& Q3, [[maybe_unused]] const Matrix2D<double>& Q4) {
+void MatrixReadFromFile(Matrix2D<double> &M, string data_filename, const Matrix2D<double>& Q1, const Matrix2D<double>& Q2, [[maybe_unused]] const Matrix2D<double>& Q3, [[maybe_unused]] const Matrix2D<double>& Q4, long record = -1) {
+	checkNoRecord(data_filename, record);
 	if (data_filename.substr(data_filename.length() - 4 ,4) == ".mat")
 		M.Matrix2D<double>::readFromMatlabFile(data_filename, Q1,Q2);
 	else
@@ -94,7 +114,12 @@ void MatrixReadFromFile(Matrix2D<double> &M, string data_filename, const Matrix2
 *
 * Only using Q1, Q2, Q3
 */
-void MatrixReadFromFile(Matrix3D<double> &M, string data_filename, const Matrix3D<double>& Q1, const Matrix3D<double>& Q2, const Matrix3D<double>& Q3, [[maybe_unused]] const Matrix3D<double>& Q4) {
+void MatrixReadFromFile(Matrix3D<double> &M, string data_filename, const Matrix3D<double>& Q1, const Matrix3D<double>& Q2, const Matrix3D<double>& Q3, [[maybe_unused]] const Matrix3D<double>& Q4, long record = -1) {
+	if (has_extension(data_filename, ".nc")) {
+		M.Matrix3D<double>::readFromNetCDFFile(data_filename, record);
+		return;
+	}
+	checkNoRecord(data_filename, record);
 	if (data_filename.substr(data_filename.length() - 4 ,4) == ".mat")
 		M.Matrix3D<double>::readFromMatlabFile(data_filename, Q1, Q2, Q3);
 	else if (data_filename.substr(data_filename.length() - 4 ,4) == ".plt")
@@ -102,7 +127,7 @@ void MatrixReadFromFile(Matrix3D<double> &M, string data_filename, const Matrix3
     else if (data_filename.substr(data_filename.length() - 5 ,5) == ".pltb")
         M.Matrix3D<double>::readFromBinaryFile(data_filename);
     else {
-        printf("Unknown data format");
+        printf("Unknown data format: %s\n", data_filename.c_str());
         exit(EXIT_FAILURE);
     }
 }
@@ -110,7 +135,12 @@ void MatrixReadFromFile(Matrix3D<double> &M, string data_filename, const Matrix3
 *
 * Using Q1, Q2, Q3, Q4
 */
-void MatrixReadFromFile(Matrix4D<double> &M, string data_filename, const Matrix4D<double>& Q1, const Matrix4D<double>& Q2, const Matrix4D<double>& Q3, const Matrix4D<double>& Q4) {
+void MatrixReadFromFile(Matrix4D<double> &M, string data_filename, const Matrix4D<double>& Q1, const Matrix4D<double>& Q2, const Matrix4D<double>& Q3, const Matrix4D<double>& Q4, long record = -1) {
+	if (has_extension(data_filename, ".nc")) {
+		M.Matrix4D<double>::readFromNetCDFFile(data_filename, record);
+		return;
+	}
+	checkNoRecord(data_filename, record);
 	if (data_filename.substr(data_filename.length() - 4 ,4) == ".mat")
 		M.Matrix4D<double>::readFromMatlabFile(data_filename, Q1, Q2, Q3, Q4);
 	else if (data_filename.substr(data_filename.length() - 4 ,4) == ".plt")
@@ -118,7 +148,7 @@ void MatrixReadFromFile(Matrix4D<double> &M, string data_filename, const Matrix4
     else if (data_filename.substr(data_filename.length() - 5 ,5) == ".pltb")
         M.Matrix4D<double>::readFromBinaryFile(data_filename);
     else {
-        printf("Unknown data format");
+        printf("Unknown data format: %s\n", data_filename.c_str());
         exit(EXIT_FAILURE);
     }
 }
@@ -343,27 +373,48 @@ bool UpdatableMatrix<MatrixND>::readFromIniFile(const string& ini_filename, cons
 }
 
 /**
- * @brief read .lst update file and store the update times and file paths in the queue lst_update_queue
- * @param file_name .lst update file, each line holds a time as a number and a file path
+ * @brief read a .lst file (a file list, a scale or a limit schedule) and store its times and values in queue
+ * @param file_name each line holds a time (an ISO 8601 UTC time YYYY-MM-DDTHH:MM:SSZ or a MATLAB datenum, rounded to
+ *        the nearest second; CustomDate::from_time_field), a value (file path or number) and, for a file list, an
+ *        optional record; empty lines are skipped
  */
 template<typename T>
 void fill_queue_from_file(std::queue<QueueElement<T>>& queue, std::string filename){
 
 	std::ifstream update_file(filename);
 	std::string current_line;
+	long line_number = 0;
 	if(update_file.is_open())
 	{
 		while(std::getline(update_file, current_line))
 		{   
+			line_number++;
 			T value;
 			std::stringstream time_and_value;
-			double time;
+			std::string time_field;
 
 			time_and_value << current_line;
-			time_and_value >> time;
+			if (!(time_and_value >> time_field)) continue;  // empty line
+			int64_t time;
+			try {
+				time = CustomDate::from_time_field(time_field).unix_seconds();
+			} catch (const std::invalid_argument& e) {
+				Logger::error << filename << ", line " << line_number << ": " << e.what() << endl;
+				exit(EXIT_FAILURE);
+			}
 			time_and_value >> value;
 
-			queue.push({time, value});
+			// optional third column: the record of a NetCDF series file
+			long record;
+			if (time_and_value >> record) {
+				if (record < 0) {
+					Logger::error << filename << ": negative record " << record << " in the line '" << current_line << "'" << endl;
+					exit(EXIT_FAILURE);
+				}
+				queue.push({time, value, record});
+			} else {
+				queue.push({time, value});
+			}
 		}
 	}
 	update_file.close();
@@ -432,8 +483,8 @@ bool UpdatableMatrix<MatrixND>::readFromString(const string& file_line_string, c
 	// Copy current array into original array
 	this->original_arr = *this;
 
-	// Save the last update timestep - it means the file will be updated after the code starts
-	this->last_update_time = -1;
+	// Never read from a file yet - the first due file is read
+	this->last_update_time = std::numeric_limits<int64_t>::min();
 
 	// Check for the end of line
 	if (!file_line_stream.eof()) {
@@ -599,7 +650,7 @@ bool UpdatableMatrix<MatrixND>::readFromString(const string& file_line_string, c
  * @return True if updated, False if not
  */
 template <typename MatrixND>
-bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, const MatrixND& q2, const MatrixND& q3, const MatrixND& q4) {
+bool UpdatableMatrix<MatrixND>::update(int64_t current_time, const MatrixND& q1, const MatrixND& q2, const MatrixND& q3, const MatrixND& q4) {
 	// Indicator if updated
 	bool updated = false;
 
@@ -611,9 +662,6 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
 	// current computation time
 	//double current_time = iteration * dt;
-
-	// A time from the scaling, limiting, and updating file, will be used later
-	double update_time;
 
 	// Check if the original array was initialized,
 	// if not - allocate memory and fill it with current array data
@@ -631,37 +679,18 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 	// ////////////////////////////////////////////
 	// Updating
 
-	// update the data, if update-filename is not empty
+	// update the data, if update-filename is not empty (a prefetch() may have read it already)
 	if (!this->update_filename.empty() && this->update_filename != empty_marker) {
-		// filename for update
-		string data_filename;
-
-		// Search the queue for the correct next file name according to the time list
-		while(!lst_update_queue.empty() && current_time >= lst_update_queue.front().time){
-			data_filename = lst_update_queue.front().value;
-			update_time = lst_update_queue.front().time;
-			lst_update_queue.pop();
+		popDueFile(current_time);
+		if (readDueFile(current_time, q1, q2, q3, q4, user_output)) {
+			updated = true;
 		}
-
-		// Check if data-filename is not an empty-file-marker
-		if (!data_filename.empty()
-				&& data_filename != empty_marker
-				// && data_filename != this->last_data_filename
-				) {
-			if (current_time >= update_time && this->last_update_time < update_time) {
-				// Update the Matrix data from the file
-				user_output << data_filename;
-				MatrixReadFromFile(this->original_arr, data_filename, q1, q2, q3, q4);
-				this->last_update_time = current_time;
-				// this->last_data_filename = data_filename;
-				updated = true;
-
-
-				// // ADDED FOR TESTING
-				// original_arr.writeToFile(to_string(current_time) + "LUBC_Update.plt" );
-
-			}
-		}
+	}
+	if (read_pending) {
+		user_output << read_pending_output;
+		read_pending = false;
+		read_pending_output.clear();
+		updated = true;
 	}
 
 	// Copy the original array into the current array, so we can apply scaling, limiting, etc
@@ -678,23 +707,12 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 		// the scaling coefficient
 		double scale_coefficient = latest_scale_coefficient;
 
-		// the scaling coefficient in the string form
-		string scale_coefficient_string;
-
-		// this->scale_string contains either filename or a coefficient itself
-		// 'GetCurrentTimeValue' will check it and return the coefficient in both cases
-		//scale_coefficient_string = GetCurrentTimeValue(this->scale_string, this->scale_pos, current_time, update_time);
-
 		while(!scale_update_queue.empty() && current_time >= scale_update_queue.front().time){
 			scale_coefficient = scale_update_queue.front().value;
-			update_time = scale_update_queue.front().time;
 			scale_update_queue.pop();
 			updated = true;
 			latest_scale_coefficient = scale_coefficient;
 		}
-
-		// convert from string value into double value
-		//stringstream(scale_coefficient_string) >> scale_coefficient;
 
 		if (scale_coefficient != 1) {
 			// Output for the user what we just did - scaled the array (array-name) by (scaling value)
@@ -719,13 +737,9 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 	double Q3_from = latest_Q3_from, Q3_to = latest_Q3_to;
 	double Q4_from = latest_Q4_from, Q4_to = latest_Q4_to;
 
-	// limiting coefficient, as a string
-	string limit_coefficient_string;
-
     // Search the queue for the correct limit according to the time list
     while(!Q1_to_update_queue.empty() && current_time >= Q1_to_update_queue.front().time){
         Q1_to = Q1_to_update_queue.front().value;
-        update_time = Q1_to_update_queue.front().time;
         Q1_to_update_queue.pop();
         latest_Q1_to = Q1_to;
         updated = true;
@@ -733,7 +747,6 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
     while(!Q1_from_update_queue.empty() && current_time >= Q1_from_update_queue.front().time){
         Q1_from = Q1_from_update_queue.front().value;
-        update_time = Q1_from_update_queue.front().time;
         Q1_from_update_queue.pop();
         latest_Q1_from = Q1_from;
         updated = true;
@@ -741,7 +754,6 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
     while(!Q2_to_update_queue.empty() && current_time >= Q2_to_update_queue.front().time){
         Q2_to = Q2_to_update_queue.front().value;
-        update_time = Q2_to_update_queue.front().time;
         Q2_to_update_queue.pop();
         latest_Q2_to = Q2_to;
         updated = true;
@@ -749,7 +761,6 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
     while(!Q2_from_update_queue.empty() && current_time >= Q2_from_update_queue.front().time){
         Q2_from = Q2_from_update_queue.front().value;
-        update_time = Q2_from_update_queue.front().time;
         Q2_from_update_queue.pop();
         latest_Q2_from = Q2_from;
         updated = true;
@@ -757,7 +768,6 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
     while(!Q3_to_update_queue.empty() && current_time >= Q3_to_update_queue.front().time){
         Q3_to = Q3_to_update_queue.front().value;
-        update_time = Q3_to_update_queue.front().time;
         Q3_to_update_queue.pop();
         latest_Q3_to = Q3_to;
         updated = true;
@@ -765,7 +775,6 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
     while(!Q3_from_update_queue.empty() && current_time >= Q3_from_update_queue.front().time){
         Q3_from = Q3_from_update_queue.front().value;
-        update_time = Q3_from_update_queue.front().time;
         Q3_from_update_queue.pop();
         latest_Q3_from = Q3_from;
         updated = true;
@@ -773,7 +782,6 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
     while(!Q4_to_update_queue.empty() && current_time >= Q4_to_update_queue.front().time){
         Q4_to = Q4_to_update_queue.front().value;
-        update_time = Q4_to_update_queue.front().time;
         Q4_to_update_queue.pop();
         latest_Q4_to = Q4_to;
         updated = true;
@@ -781,7 +789,6 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
     while(!Q4_from_update_queue.empty() && current_time >= Q4_from_update_queue.front().time){
         Q4_from = Q4_from_update_queue.front().value;
-        update_time = Q4_from_update_queue.front().time;
         Q4_from_update_queue.pop();
         latest_Q4_from = Q4_from;
         updated = true;
@@ -826,6 +833,54 @@ bool UpdatableMatrix<MatrixND>::update(double current_time, const MatrixND& q1, 
 
 }
 
+
+/// Pops the entries of the .lst queue that are due at `time`; the latest one becomes due_file.
+template <typename MatrixND>
+void UpdatableMatrix<MatrixND>::popDueFile(int64_t time) {
+	while (!lst_update_queue.empty() && time >= lst_update_queue.front().time) {
+		due_file = lst_update_queue.front();
+		has_due_file = true;
+		lst_update_queue.pop();
+	}
+}
+
+/// Reads due_file into original_arr if it is due and newer than the last read; writes what it read to user_output.
+template <typename MatrixND>
+bool UpdatableMatrix<MatrixND>::readDueFile(int64_t time, const MatrixND& q1, const MatrixND& q2, const MatrixND& q3, const MatrixND& q4, std::ostream& user_output) {
+	const string empty_marker = "-";
+	if (!has_due_file) return false;
+	has_due_file = false;
+	if (due_file.value.empty() || due_file.value == empty_marker) return false;
+	if (!(time >= due_file.time && this->last_update_time < due_file.time)) return false;
+	user_output << due_file.value;
+	if (due_file.record >= 0) user_output << " [" << due_file.record << "]";
+	user_output << " (" << CustomDate::from_unix_seconds(due_file.time).to_string() << ")";
+	MatrixReadFromFile(this->original_arr, due_file.value, q1, q2, q3, q4, due_file.record);
+	this->last_update_time = time;
+	return true;
+}
+
+template <typename MatrixND>
+void UpdatableMatrix<MatrixND>::prefetch(int64_t time, const MatrixND& q1, const MatrixND& q2, const MatrixND& q3, const MatrixND& q4) {
+	const string empty_marker = "-";
+	// The first update() allocates original_arr; and nothing to read without an update file
+	if (!this->original_arr.initialized || this->update_filename.empty() || this->update_filename == empty_marker) return;
+	popDueFile(time);
+	// .plt and .mat reads check the file's grid against Q1..Q4, which may still change before update(time) (L remapping)
+	if (!has_due_file || !(has_extension(due_file.value, ".nc") || has_extension(due_file.value, ".pltb"))) return;
+	std::ostringstream output;
+	if (readDueFile(time, q1, q2, q3, q4, output)) {
+		read_pending = true;
+		read_pending_output += output.str();
+	}
+}
+
+template <typename MatrixND>
+void UpdatableListMatrix<MatrixND>::prefetch(int64_t time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4) {
+	for (auto& matrix : matricesList) {
+		matrix.prefetch(time, Q1, Q2, Q3, Q4);
+	}
+}
 
 /**
  * Read UpdatableListMatrix rules from ini-file
@@ -910,7 +965,7 @@ bool UpdatableListMatrix<MatrixND>::readFromIniFile(string ini_filename, const M
  * @param Q4 - corresponding grid coordinate
  */
 template <typename MatrixND>
-bool UpdatableListMatrix<MatrixND>::update(double current_time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4) {
+bool UpdatableListMatrix<MatrixND>::update(int64_t current_time, const MatrixND& Q1, const MatrixND& Q2, const MatrixND& Q3, const MatrixND& Q4) {
 	unsigned int d_it;
 
 	bool updated_any = false;
@@ -962,111 +1017,6 @@ bool UpdatableListMatrix<MatrixND>::update(double current_time, const MatrixND& 
 template <typename MatrixND>
 void UpdatableListMatrix<MatrixND>::clearMatricesList() {
 	matricesList.clear();
-}
-
-/**
- * Search for current time-step in an update-file and return the corresponding value
- *
- * @param filename - filename to check. Also can be just a value - then we just return this value!
- * @param current_time - the time we're searching for
- * @param update_time - this is a return value! It is the time we've found!
- * @return
- */
-string GetCurrentTimeValue(const string &filename, long &pos, const double &current_time, double &update_time) {
-
-	// check - if the input is not a filename, but just a number - in that case just return it
-	if (is_number(filename)) {
-		return filename;
-	}
-
-	// We are going to read the file and search for the current time step
-
-	ifstream input;
-	string return_value = "";
-	long current_line = 0; // current line of the file
-
-	// open the file
-	input.open(filename.c_str(), ifstream::in);
-	//if (input == NULL || input.eof()) {
-	if (!input.is_open() || input.eof()) {
-		Logger::error << "Error reading file " << filename.c_str() << endl;
-		exit(EXIT_FAILURE);
-	}
-
-	// //////////////////////////////////////////////////////
-	// Looking for the correct line in the file
-	// - the one which is closest to the current time step in the past, not in the future!
-	string string_tmp;
-	double time_tmp;
-	double last_time = -1;
-
-	// check if we position is > 0. Then we need to skip lines
-	if (pos > 0)
-	{
-		while (!input.eof() && (current_line < pos))
-		{
-			input.ignore(999, '\n'); // This is fastest way to skip lines that I found
-			current_line++;
-		}
-
-	}
-
-	while (!input.eof()) {
-		// read time
-		input >> string_tmp;
-
-		// check if it's not a comment or something else not important
-		if (string_tmp.find("#") == string::npos && string_tmp.find("ZONE") == string::npos && string_tmp.find("VAR") == string::npos) {
-
-			stringstream(string_tmp) >> time_tmp;
-
-			// check if the time_tmp is ahead of current time
-			if (time_tmp <= current_time) {
-				// If we still behind the current time - save the values
-				// save current time into last_time
-				last_time = time_tmp;
-				// save current value for later use, in case this will be the last value we read
-				input >> return_value;
-
-				current_line++;
-				pos = current_line; // save the last line position
-			} else {
-				// We've just passed current_time
-				// Whatever we've saved before - is what we need, just exit
-				break;
-			}
-
-		}
-		// read to the end of the line
-		input.ignore(9999, '\n');
-
-	}
-
-	if (return_value == "") {
-		Logger::error << std::setprecision(15) << "ERROR: Scale factor for " << current_time << " wasn't found in " << filename << endl;
-		exit(EXIT_FAILURE);
-	}
-
-	// Use the last time we've read as update_time
-	update_time = last_time;
-	// save the position for the future search
-	input.close();
-
-	// Move position one line back in case we have to use the scaling again
-	pos--;
-	if (pos < 0)
-		pos = 0; // Make sure that pos is not negative
-
-	return return_value;
-
-}
-
-/*
-* Overloaded GetCurrentTimeValue to maintain possible compatability
-*/
-string GetCurrentTimeValue(const string &filename, const double &current_time, double &update_time) {
-	long pos = 0;
-	return GetCurrentTimeValue(filename, pos, current_time, update_time);
 }
 
 /**

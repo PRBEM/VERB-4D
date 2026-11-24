@@ -111,6 +111,17 @@ public:
 	template <typename T>
 	bool getParameter(std::string parameterName, T &variable, bool mustBeFound = false);
 
+	/**
+	 * @brief Gets the value of the parameter whose key is exactly parameterName (getParameter matches any line that
+	 * contains the name), command line first, then the file; logs it as getParameter does
+	 *
+	 * @param parameterName [in] Key of the parameter
+	 * @param value [out] Its value, with the whitespace around it removed
+	 *
+	 * @return true if the parameter was found
+	 */
+	bool getExactParameter(const std::string& parameterName, std::string& value);
+
 };
 
 
@@ -132,7 +143,8 @@ void stringToValue(const std::string& parameter_value_string, T& variable);
 enum class IOMethod {
 	ASCII,   /**< ASCII text format */
 	Binary,  /**< Binary format */
-	Matlab   /**< MATLAB format */
+	Matlab,  /**< MATLAB format */
+	NetCDF   /**< NetCDF format (docs/netcdf_format.md); needs the CMake option NETCDF_IO */
 };
 
 /**

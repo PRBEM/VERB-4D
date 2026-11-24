@@ -32,6 +32,25 @@
 #include "BoundaryConditionType.hpp"
 #include "Parameters.h"
 
+/**
+ * @brief The time settings of parameters.ini, in whole seconds (read by readTimeParameters in ReadInitialData.cpp)
+ *
+ * time_first is an ISO 8601 time or a MATLAB datenum; each duration is given in seconds (time_step_seconds, ...)
+ * or in days (time_step, ..., rounded to the nearest second).
+ */
+struct TimeParameters {
+	/// Seconds since 1970-01-01T00:00:00Z of the initial state
+	int64_t time_first = 0;
+	/// Time step in seconds
+	int64_t time_step = 3600;
+	/// Sub time step of the local diffusion in seconds (default: time_step)
+	int64_t diffusion_sub_time_step = 3600;
+	/// Number of time steps to compute
+	long total_steps = 96;
+	/// Number of time steps between two outputs
+	long output_steps = 1;
+};
+
 
 
 
@@ -39,7 +58,7 @@
 //		int &P_size, int &R_size, int &I_size, int &K_size, int &L_size,
 //		long int &it_total, double &dt, double &output_time, double &total_time, int &output_step);
 bool ReadInitialData(bool &minimal_output, std::string &InputFolder, std::string &OutputFolder, int argc, char* argv[],
-	double &time_total, double &time_step, double &diffusion_sub_time_step, double &time_output, double &time_first, long int &it_first, int &max_threads,
+	TimeParameters &time_parameters, long int &it_first, int &max_threads,
 	InversionMethod &inversion_method, IOMethod &io_method, IOMethod &PSD0_io_method, DensitySaturation &density_saturation,
 	bool &include_boundary, bool &Vl_BC_from_convection, bool &Vu_BC_from_convection, bool &run_remapping,
 	bool &run_convection, bool &run_radial_diffusion, bool &run_local_diffusion, bool &run_coulomb_collision, bool &positive_PSD, bool &PSD_time_to_lst,
