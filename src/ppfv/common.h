@@ -50,7 +50,7 @@ struct Loc{
 const double gEPS = std::numeric_limits<double>::epsilon();
 
 // Picard iteration of the nonlinear coefficients within each time step (Solver::update)
-const int gPICARD_MAX_ITER = 100;        // iterations per step (at most)
+const int gPICARD_MAX_ITER = 1;          // iterations per step (at most); Disabling picard iterations for now; most likely no real accuracy gain
 const double gPICARD_RTOL = 1e-6;        // stop when max |f_new - f_old| / (|f_new| + floor) falls below
 const double gPICARD_FLOOR_REL = 1e-12;  // floor of that measure, relative to max |f|
 const double gPI = 3.141592653589793238462;
