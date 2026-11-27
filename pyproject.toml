@@ -14,7 +14,7 @@ readme = "README.md"
 license = "BSD-3-Clause"
 requires-python = ">=3.12"
 dependencies = [
-    "verb4dpy @ git+https://git.gfz-potsdam.de/spsw/verb/verb4d/verb4dpy.git@v1.0.1",
+    "verb4dpy @ git+https://git.gfz-potsdam.de/spsw/verb/verb4d/verb4dpy.git@main",
 ]
 
 [project.urls]
