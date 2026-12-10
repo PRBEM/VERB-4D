@@ -23,7 +23,7 @@ The references are in the Hugging Face dataset `spsw/verb4d-py-test-data` (`bash
 
 The 10 tests marked `basic` cover 1D radial diffusion, 2D convection, 2D local diffusion, 3D radiation belts, 4D convection and diffusion, 4D with T89 magnetic field, 4D with Weimer electric field, 4D ring current lifetimes, the plasmasphere, and protons.
 
-The snapshot tests run the solver built with `FAST_CONVECTION=ON`.
+The snapshot tests run the solver built with `FAST_CONVECTION=ON` and `LU_CACHING=ON` (the package defaults).
 
 ### Input formats
 
@@ -56,7 +56,8 @@ These parts are kept in the solver but have no automated test:
 - ASCII input and output (`io_method = ascii`, `.plt` files)
 - `DATA_ASSIMILATION`, `DATA_ASSIMILATION_DEBUG`
 - `USE_PPFV`
-- `SAVE_PSD_LOST_CONV`, `LU_CACHING`
+- `SAVE_PSD_LOST_CONV`
+- A build without `LU_CACHING`
 - Builds on Windows and macOS
 
 ## C++ unit tests

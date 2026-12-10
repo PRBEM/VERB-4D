@@ -18,7 +18,7 @@ option(USE_PPFV "Compile positive preserving finite volume method" OFF)
 option(FAST_CONVECTION "Use larger time steps for convection (less accurate)" OFF)
 option(PYTHON_BINDINGS "Build Python bindings using pybind11" OFF)
 option(SAVE_PSD_LOST_CONV "Save lost PSD during convection step" OFF)
-option(LU_CACHING "Cache LU decompositions during Lapack calls" OFF)
+option(LU_CACHING "Cache LU decompositions during Lapack calls (faster local diffusion, more memory)" OFF)
 option(NETCDF_IO "Read and write NetCDF files (io_method = netcdf); needs netcdf-c" OFF)
 option(BUILD_TESTING "Build the C++ unit tests (run with ctest --test-dir <build folder>)" OFF)
 

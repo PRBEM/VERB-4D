@@ -440,6 +440,8 @@ int main(int argc, char *argv[])
         }
     }
 
+    // True while lu_cache does not hold the decomposition of the current diffusion matrix: before the
+    // first local diffusion step, and after a change of DVV, DVK, DKK, Losses_local or G_local.
     bool recompute_lu_decomp = true;
 #endif
 
@@ -721,6 +723,9 @@ int main(int argc, char *argv[])
                 // If we've updated L, we most likely need to update Jacobians
                 // XXX: Do we need to update Jacobians if we didn't update L?
                 G_local.update(time_current, P, R, V, K);
+#ifdef LU_CACHING
+                recompute_lu_decomp = true; // the diffusion matrix contains G_local
+#endif
                 G_radial.update(time_current, P, R, V, K);
                 G_conv.update(time_current, P, R, V, K);
 
@@ -1305,7 +1310,8 @@ int main(int argc, char *argv[])
             }
 
 #ifdef LU_CACHING
-            recompute_lu_decomp = updated_local_loss or updated_dvv or updated_dvk or updated_dkk;
+            // "or" with the flag itself: it stays set until a local diffusion step has refilled the cache
+            recompute_lu_decomp = recompute_lu_decomp or updated_local_loss or updated_dvv or updated_dvk or updated_dkk;
             if (recompute_lu_decomp)
             {
                 Logger::debug << "Recomputing LU decomposition!" << std::endl;
@@ -1314,7 +1320,16 @@ int main(int argc, char *argv[])
 
             Matrix2D<double> PSD_IK(V_size, K_size);
 
-#if defined _OPENMP && _OPENMP >= 200711
+            // With LU_CACHING, a static schedule gives each (P, R) point the same thread every step,
+            // so the thread reads the cached decomposition (megabytes per point) from its own memory
+            // instead of another NUMA node's. Without it, dynamic scheduling balances the load.
+#if defined _OPENMP && _OPENMP >= 200711 && defined LU_CACHING
+#pragma omp parallel for private(PSD_IK) shared(progress_total, progress_count, number_of_skipped_points) schedule(static) collapse(2)
+            for (int iP = 0; iP < P_size; iP++)
+            {
+                for (int iR = 0; iR < R_size; iR++)
+                {
+#elif defined _OPENMP && _OPENMP >= 200711
 #pragma omp parallel for private(PSD_IK) shared(progress_total, progress_count, number_of_skipped_points) schedule(dynamic, 1) collapse(2)
             for (int iP = 0; iP < P_size; iP++)
             {
@@ -1437,6 +1452,12 @@ int main(int argc, char *argv[])
                     }
                 }
             }
+#ifdef LU_CACHING
+            if (inversion_method == InversionMethod::Lapack)
+            {
+                recompute_lu_decomp = false; // every point has now stored its decomposition
+            }
+#endif
 
             if (not minimal_output)
             {
