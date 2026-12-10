@@ -30,6 +30,9 @@ namespace netcdf {
 
 /// The format_version of docs/netcdf_format.md that this solver reads and writes.
 constexpr int FORMAT_VERSION = 1;
+/// Mantissa bits every data variable keeps (BitRound quantization, docs/netcdf_format.md): the precision of a
+/// float32 in a double variable. verb4dpy keeps the same number (SIGNIFICANT_BITS in verb4dpy/io/netcdf.py).
+constexpr int SIGNIFICANT_BITS = 23;
 
 /// Relative tolerance for the coordinates of an input file compared with the grid.
 constexpr double COORDINATE_RTOL = 1e-12;
@@ -96,8 +99,10 @@ public:
 	void defineDimension(const std::string& name, size_t length);
 	/// Defines a double variable without fill value. `chunks` empty: contiguous/default chunking.
 	/// `deflate_level` 0: no compression; otherwise zlib at that level with the shuffle filter.
+	/// `significant_bits` 0: values are stored exactly; otherwise BitRound keeps that many mantissa bits
+	/// (for data variables, never for coordinates).
 	void defineDouble(const std::string& name, const std::vector<std::string>& dimensions,
-		const std::vector<size_t>& chunks = {}, int deflate_level = 0);
+		const std::vector<size_t>& chunks = {}, int deflate_level = 0, int significant_bits = 0);
 	void putGlobalAttribute(const std::string& name, int value);
 	void putGlobalAttribute(const std::string& name, const std::string& value);
 	void putAttribute(const std::string& variable, const std::string& name, const std::string& value);

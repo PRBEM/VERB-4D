@@ -19,8 +19,9 @@ Decided on 2026-11-22 (phase N0 of `verb4d_netcdf_plan.md` in verb4dpy).
 |---|---|
 | Input files | One `.nc` file for each file that is a `.pltb` today (layout *single*). The `.tab` and `.lst` files stay and list `.nc` files. With layout *series*, one `.nc` file holds all records of a Kp- or time-dependent quantity, and the `.lst` lines name the file and a record. |
 | Output | One file `PSD.nc` with an unlimited `time` dimension, created by verb4dpy without records. The solver appends a record at every output step. |
-| Data type | `double` for all data and coordinates. Converting `binary` inputs to `netcdf` changes no value. |
+| Data type | `double` for all data and coordinates. |
 | Compression | zlib level 1 with the shuffle filter, for every data variable. Level 4 was measured and gives no gain. Coordinate variables are not compressed. |
+| Rounding | Every data variable is rounded to 23 significant mantissa bits with BitRound quantization (`nc_def_var_quantize`, netcdf-c 4.9.0 or newer), the precision of a float32: a value changes by at most 2^-24 (about 6e-8) relative, and the range of `double` is kept (no underflow of values below 1e-38). Coordinate variables (`P`, `R`, `V`, `K`, `time`, `kp10`) are not rounded. Converting `binary` inputs to `netcdf` changes values by this rounding only. Decided on 2026-12-10: it halves the files of a 4-day radiation belt run (`PSD.nc` 62.7 MB to 29.0 MB, the inputs 121 MB to 60 MB) and moves its PSD by up to 9.6e-7 of the maximum of each (P, R) slice, and readers need no change. |
 | C++ library | netcdf-c (C API) with a small RAII wrapper in the solver, built when the CMake option `NETCDF_IO` is ON. netcdf-cxx4 is not used. |
 | Array order | `(P, R, V, K)`, last index fastest: the order of `Matrix4D` in memory, of `.pltb` files and of numpy arrays in verb4dpy. Neither side transposes. |
 | Times | `seconds since 1970-01-01T00:00:00Z` (CF convention), in the files this format defines. The `.lst` files and `parameters.ini` have ISO 8601 times (`YYYY-MM-DDTHH:MM:SSZ`) or Matlab datenums. |
@@ -29,6 +30,7 @@ Decided on 2026-11-22 (phase N0 of `verb4d_netcdf_plan.md` in verb4dpy).
 
 - File format: netCDF-4 (HDF5 based), `NC_NETCDF4`. Not the netCDF-4 classic model, so that later versions can use groups and new types.
 - Byte order: native. Every data variable is written in full; there is no `_FillValue` attribute and no missing value.
+- Rounding: a writer defines every data variable with BitRound quantization to 23 significant bits (netcdf-c: `nc_def_var_quantize(ncid, varid, NC_QUANTIZE_BITROUND, 23)`; netCDF4-python: `significant_digits=23, quantize_mode="BitRound"`, which counts bits in this mode). netcdf-c stores the setting with the variable (attribute `_QuantizeBitRoundNumberOfSignificantBits`) and also rounds the records written after the file is reopened, such as the solver's records of `PSD.nc`. A reader does nothing: the values are ordinary doubles.
 - Global attributes, in every file:
 
   | Attribute | Type | Content |

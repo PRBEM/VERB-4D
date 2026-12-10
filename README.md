@@ -35,7 +35,7 @@ The default builds need no submodule. Fetch only the ones your build options nee
 * A C++17 compiler, e.g. gcc 10.2 or above. If CMake picks the wrong one, set `CXX`, e.g. `export CXX=/u/local/compilers/gcc/10.2.0/bin/g++`.
 * LAPACK and BLAS (e.g. `apt install liblapack-dev` or `brew install lapack`), or OpenBLAS (see the table above), or Intel's MKL.
 * OpenMP (optional; without it the solver runs serially).
-* netCDF C library (netcdf-c), only with `-DNETCDF_IO=ON`: e.g. `libnetcdf-dev` (Debian/Ubuntu), `netcdf` (Homebrew), `libnetcdf` (conda-forge), `netcdf-c` (vcpkg).
+* netCDF C library (netcdf-c) 4.9.0 or newer, only with `-DNETCDF_IO=ON`: e.g. `libnetcdf-dev` (Debian/Ubuntu), `netcdf` (Homebrew), `libnetcdf` (conda-forge), `netcdf-c` (vcpkg).
 * For [Install with uv](#install-with-uv): [uv](https://docs.astral.sh/uv/). uv fetches CMake if the system has none or one older than 3.15.
 * For [Build with CMake](#build-with-cmake): CMake 3.14 or above.
 * A Fortran compiler only to build OpenBLAS; without one, OpenBLAS is compiled from C.
