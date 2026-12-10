@@ -340,6 +340,38 @@ void Lapack(const CalculationMatrix& A, const CalculationMatrix& B,const Calcula
 }
 
 
+namespace {
+/**
+ * Body of SecondDerivativeApproximation_1D(). entry(d) is the coefficient of the point ix + d in the matrix line
+ * of ix, so the arithmetic (and the order of the additions) is the same for both ways to reach the diagonals.
+ */
+template <class Entry>
+inline void SecondDerivativeApproximation_1D_impl(Entry entry, int ix,
+		DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
+		const Matrix1D<double> &x, const Matrix1D<double> &D, const Matrix1D<double> &G, double multiplicator) {
+
+	int dx1 = 0, dx2 = 0;
+	if (FirstDerivative == DerivativeDirection::x_left) dx1 = -1;
+	else dx1 = +1;
+	if (SecondDerivative == DerivativeDirection::x_left) dx2 = -1;
+	else dx2 = +1;
+
+	// Grid steps.
+	const double dh1  = (x[ix])       - (x[ix + dx1]);
+	const double dh21 = (x[ix])       - (x[ix + dx2]);
+	const double dh22 = (x[ix + dx1]) - (x[ix + dx1 + dx2]);
+
+	// The same for all four coefficients, what's stending befire derivatives pretty much
+	const double common_part = multiplicator / G[ix] / dh1;
+
+	// add corresponding coefficient for corresponding matrix cell
+	entry(0)         += +common_part / dh21 * D[ix] * G[ix];
+	entry(dx2)       += -common_part / dh21 * D[ix] * G[ix];
+	entry(dx1)       += -common_part / dh22 * D[ix + dx1] * G[ix + dx1];
+	entry(dx1 + dx2) += +common_part / dh22 * D[ix + dx1] * G[ix + dx1];
+}
+} // namespace
+
 /**
 * numerical derivative approximation of a matrix in 1D
 *
@@ -352,55 +384,26 @@ void Lapack(const CalculationMatrix& A, const CalculationMatrix& B,const Calcula
 */
 void SecondDerivativeApproximation_1D(CalculationMatrix &matr_A,
 		int ix, ///< index for current location
-		const string& FirstDerivative, ///< determines whether first derivative approx. is with the point to the right or left of ix
-		const string& SecondDerivative, ///< determines whether second derivative approx. is with the point to the right or left of ix
+		DerivativeDirection FirstDerivative, ///< determines whether first derivative approx. is with the point to the right or left of ix
+		DerivativeDirection SecondDerivative, ///< determines whether second derivative approx. is with the point to the right or left of ix
 		const Matrix1D<double> &x, ///< x matrix
 		const Matrix1D<double> &D, ///< Diffusion coefficient
 		const Matrix1D<double> &G, ///< Jacobian
 		double multiplicator) ///< multiplier based on number of iterations done (m)
 	{
-
-	int dx1 = 0, dx2 = 0;
-	if (FirstDerivative == "x_left") dx1 = -1;
-	else dx1 = +1;
-	if (SecondDerivative == "x_left") dx2 = -1;
-	else dx2 = +1;
-
 	// matr_A line number
-	int in = matr_A.index1d(ix);
+	const int in = matr_A.index1d(ix);
+	SecondDerivativeApproximation_1D_impl(
+		[&](int d) -> double& { return matr_A[matr_A.index1d(ix + d) - in][in]; },
+		ix, FirstDerivative, SecondDerivative, x, D, G, multiplicator);
+}
 
-	double dh1, dh21, dh22;
-	// The following trick work only for orthogonal grid
-	// first and second dh in derivatove calculation
-
-	// Grid steps.
-	//dh1  = (x[ix][iy]             + y[ix][iy])             - (x[ix + dx1][iy + dy1]             + y[ix + dx1][iy + dy1]);
-	//dh21 = (x[ix][iy]             + y[ix][iy])             - (x[ix + dx2][iy + dy2]             + y[ix + dx2][iy + dy2]);
-	//dh22 = (x[ix + dx1][iy + dy1] + y[ix + dx1][iy + dy1]) - (x[ix + dx1 + dx2][iy + dy1 + dy2] + y[ix + dx1 + dx2][iy + dy1 + dy2]);
-	dh1  = (x[ix])       - (x[ix + dx1]);
-	dh21 = (x[ix])       - (x[ix + dx2]);
-	dh22 = (x[ix + dx1]) - (x[ix + dx1 + dx2]);
-
-
-	int id;
-
-	// The same for all four coefficients, what's stending befire derivatives pretty much
-	double common_part = multiplicator / G[ix] / dh1;
-
-	// getting model matrix diagonal number according to derivative
-	id = matr_A.index1d(ix) - in;
-	// add corresponding coefficient for corresponding matrix cell
-	matr_A[id][in] += +common_part / dh21 * D[ix] * G[ix];
-
-	id = matr_A.index1d(ix + dx2) - in;
-	matr_A[id][in] += -common_part / dh21 * D[ix] * G[ix];
-
-	id = matr_A.index1d(ix + dx1) - in;
-	matr_A[id][in] += -common_part / dh22 * D[ix + dx1] * G[ix + dx1];
-
-	id = matr_A.index1d(ix + dx1 + dx2) - in;
-	matr_A[id][in] += +common_part / dh22 * D[ix + dx1] * G[ix + dx1];
-
+void SecondDerivativeApproximation_1D(const NeighbourDiagonals &diagonals, int ix, int in,
+		DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
+		const Matrix1D<double> &x, const Matrix1D<double> &D, const Matrix1D<double> &G, double multiplicator) {
+	SecondDerivativeApproximation_1D_impl(
+		[&](int d) -> double& { return diagonals.diag(d)[in]; },
+		ix, FirstDerivative, SecondDerivative, x, D, G, multiplicator);
 }
 
 
@@ -410,20 +413,56 @@ void SecondDerivativeApproximation_1D(CalculationMatrix &matr_A,
  * Used in approximation.
  * If it gets derivativeType == DT_ALPHA_left, for example, that means we have alpha-left-derivative, which is ( f(alpha) - f(alpha-1) ) / ( delta alpha ). So it returns dAlpha = -1, as a derivative direction vector.
  */
-void GetDerivativeVector_2D(const string& derivativeType, int &dx, int &dy) {
-	if (derivativeType == "x_left") {
-		dx = -1;
-	} else if (derivativeType == "x_right") {
-		dx = 1;
-	} else if (derivativeType == "y_left") {
-		dy = -1;
-	} else if (derivativeType == "y_right") {
-		dy = 1;
-	} else {
-		printf("DERIVATIVE_TYPE: Unknown derivative approximation: %s\n",
-				derivativeType.c_str());
+void GetDerivativeVector_2D(DerivativeDirection derivativeType, int &dx, int &dy) {
+	switch (derivativeType) {
+	case DerivativeDirection::x_left:  dx = -1; break;
+	case DerivativeDirection::x_right: dx = 1;  break;
+	case DerivativeDirection::y_left:  dy = -1; break;
+	case DerivativeDirection::y_right: dy = 1;  break;
 	}
 }
+
+namespace {
+/**
+ * Body of SecondDerivativeApproximation_2D(). entry(dx, dy) is the coefficient of the point (ix + dx, iy + dy) in the
+ * matrix line of (ix, iy), so the arithmetic (and the order of the additions) is the same for both ways to reach the
+ * diagonals.
+ */
+template <class Entry>
+inline void SecondDerivativeApproximation_2D_impl(Entry entry, int ix, int iy,
+		DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
+		const Matrix2D<double> &x, const Matrix2D<double> &y, const Matrix2D<double> &D, const Matrix2D<double> &G,
+		double multiplicator) {
+
+	int dx1 = 0, dy1 = 0;
+	int dx2 = 0, dy2 = 0;
+	// calculating derivative directions according derivative types
+	// each second derivative has two directions, like
+	// (alpha, alpha) - is a second derivative in alpha direction
+	// (pc, pc) - second in pc direction
+	// (pc, alpha) - mixed term
+	// here we are getting that directions for derivative
+	GetDerivativeVector_2D(FirstDerivative, dx1, dy1);
+	GetDerivativeVector_2D(SecondDerivative, dx2, dy2);
+
+	// The following trick work only for orthogonal grid
+	// first and second dh in derivatove calculation
+
+	// Grid steps.
+	const double dh1  = (x[ix][iy]             + y[ix][iy])             - (x[ix + dx1][iy + dy1]             + y[ix + dx1][iy + dy1]);
+	const double dh21 = (x[ix][iy]             + y[ix][iy])             - (x[ix + dx2][iy + dy2]             + y[ix + dx2][iy + dy2]);
+	const double dh22 = (x[ix + dx1][iy + dy1] + y[ix + dx1][iy + dy1]) - (x[ix + dx1 + dx2][iy + dy1 + dy2] + y[ix + dx1 + dx2][iy + dy1 + dy2]);
+
+	// The same for all four coefficients, what's standing before derivatives pretty much
+	const double common_part = multiplicator / G[ix][iy] / dh1;
+
+	// add corresponding coefficient for corresponding matrix cell
+	entry(0, 0)                 += +common_part / dh21 * D[ix][iy] * G[ix][iy];
+	entry(dx2, dy2)             += -common_part / dh21 * D[ix][iy] * G[ix][iy];
+	entry(dx1, dy1)             += -common_part / dh22 * D[ix + dx1][iy + dy1] * G[ix + dx1][iy + dy1];
+	entry(dx1 + dx2, dy1 + dy2) += +common_part / dh22 * D[ix + dx1][iy + dy1] * G[ix + dx1][iy + dy1];
+}
+} // namespace
 
 /**
  * Second derivative approximation, returns coefficients to be put into the model matrix.
@@ -438,59 +477,36 @@ void GetDerivativeVector_2D(const string& derivativeType, int &dx, int &dy) {
  */
 void SecondDerivativeApproximation_2D(CalculationMatrix &matr_A,
 		int ix, int iy,
-		const string& FirstDerivative, const string& SecondDerivative,
+		DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
 		const Matrix2D<double> &x, ///< Coordinate x
 		const Matrix2D<double> &y, ///< Coordinate y
 		const Matrix2D<double> &D, ///< Diffusion coefficient
 		const Matrix2D<double> &G, ///< Jacobian
 		double multiplicator) {
-
-	int dx1 = 0, dy1 = 0;
-	int dx2 = 0, dy2 = 0;
-	// calculating derivative directions according derivative types
-	// each second derivative has two directions, like
-	// (alpha, alpha) - is a second derivative in alpha direction
-	// (pc, pc) - second in pc direction
-	// (pc, alpha) - mixed term
-	// here we are getting that directions for derivative
-	GetDerivativeVector_2D(FirstDerivative, dx1, dy1);
-	GetDerivativeVector_2D(SecondDerivative, dx2, dy2);
-
 	// matr_A line number
-	int in = matr_A.index1d(ix, iy);
+	const int in = matr_A.index1d(ix, iy);
+	SecondDerivativeApproximation_2D_impl(
+		[&](int dx, int dy) -> double& { return matr_A[matr_A.index1d(ix + dx, iy + dy) - in][in]; },
+		ix, iy, FirstDerivative, SecondDerivative, x, y, D, G, multiplicator);
+}
 
-	double dh1, dh21, dh22;
-	// The following trick work only for orthogonal grid
-	// first and second dh in derivatove calculation
+void SecondDerivativeApproximation_2D(const NeighbourDiagonals &diagonals,
+		int ix, int iy, int in,
+		DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
+		const Matrix2D<double> &x, const Matrix2D<double> &y, const Matrix2D<double> &D, const Matrix2D<double> &G,
+		double multiplicator) {
+	SecondDerivativeApproximation_2D_impl(
+		[&](int dx, int dy) -> double& { return diagonals.diag(dx, dy)[in]; },
+		ix, iy, FirstDerivative, SecondDerivative, x, y, D, G, multiplicator);
+}
 
-	// Grid steps.
-	dh1  = (x[ix][iy]             + y[ix][iy])             - (x[ix + dx1][iy + dy1]             + y[ix + dx1][iy + dy1]);
-	dh21 = (x[ix][iy]             + y[ix][iy])             - (x[ix + dx2][iy + dy2]             + y[ix + dx2][iy + dy2]);
-	dh22 = (x[ix + dx1][iy + dy1] + y[ix + dx1][iy + dy1]) - (x[ix + dx1 + dx2][iy + dy1 + dy2] + y[ix + dx1 + dx2][iy + dy1 + dy2]);
-	// !!!! dh1  = (x[ix][iy]       + y[ix][iy])       - (x[ix + dx1][iy]       + y[ix][iy + dy1]);
-	// !!!! dh21 = (x[ix][iy]       + y[ix][iy])       - (x[ix + dx2][iy]       + y[ix][iy + dy2]);
-	// !!!! dh22 = (x[ix + dx1][iy] + y[ix][iy + dy1]) - (x[ix + dx1 + dx2][iy] + y[ix][iy + dy1 + dy2]);
-
-
-	int id;
-
-	// The same for all four coefficients, what's standing before derivatives pretty much
-	double common_part = multiplicator / G[ix][iy] / dh1;
-
-	// getting model matrix diagonal number according to derivative
-	id = matr_A.index1d(ix, iy) - in;
-	// add corresponding coefficient for corresponding matrix cell
-	matr_A[id][in] += +common_part / dh21 * D[ix][iy] * G[ix][iy];
-
-	id = matr_A.index1d(ix + dx2, iy + dy2) - in;
-	matr_A[id][in] += -common_part / dh21 * D[ix][iy] * G[ix][iy];
-
-	id = matr_A.index1d(ix + dx1, iy + dy1) - in;
-	matr_A[id][in] += -common_part / dh22 * D[ix + dx1][iy + dy1] * G[ix + dx1][iy + dy1];
-
-	id = matr_A.index1d(ix + dx1 + dx2, iy + dy1 + dy2) - in;
-	matr_A[id][in] += +common_part / dh22 * D[ix + dx1][iy + dy1] * G[ix + dx1][iy + dy1];
-
+NeighbourDiagonals::NeighbourDiagonals(CalculationMatrix &matr) {
+	for (int dx = -1; dx <= 1; dx++) {
+		for (int dy = -1; dy <= 1; dy++) {
+			const auto it = matr.find(matr.index1d(dx, dy));
+			diagonals[dx + 1][dy + 1] = (it != matr.end() && it->second.initialized) ? &it->second[0] : nullptr;
+		}
+	}
 }
 
 
@@ -507,7 +523,7 @@ void SecondDerivativeApproximation_2D(CalculationMatrix &matr_A,
  */
 void SecondDerivativeApproximation_2D_y(CalculationMatrix &matr_A,
 		int ix, int iy,
-		string FirstDerivative, string SecondDerivative,
+		DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
 		Matrix2D<double> &x, ///< Coordinate x
 		Matrix2D<double> &y, ///< Coordinate y
 		Matrix2D<double> &D, ///< Diffusion coefficient
@@ -565,7 +581,7 @@ void SecondDerivativeApproximation_2D_y(CalculationMatrix &matr_A,
  */
 void AnySecondDerivativeApproximation_2D(CalculationMatrix &matr_A,
 		int ix, int iy,
-		string FirstDerivative, string SecondDerivative,
+		DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
 		Matrix2D<double> &x, ///< Coordinate x
 		Matrix2D<double> &y, ///< Coordinate y
 		Matrix2D<double> &Coef1, ///< Coefficient outside of the term
@@ -622,7 +638,7 @@ void AnySecondDerivativeApproximation_2D(CalculationMatrix &matr_A,
  */
 void AnySecondDerivativeApproximation_2D_y(CalculationMatrix &matr_A,
 		int ix, int iy,
-		string FirstDerivative, string SecondDerivative,
+		DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
 		Matrix2D<double> &x, ///< Coordinate x
 		Matrix2D<double> &y, ///< Coordinate y
 		Matrix2D<double> &Coef1, ///< Coefficient outside of the term

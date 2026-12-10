@@ -12,6 +12,7 @@
 
 #include "Diffusion_1D.h"
 #include <iostream>
+#include <utility>
 
 
 /**
@@ -59,9 +60,8 @@ bool Diffusion_1D(
 			dt
 		);
 
-	CalculationMatrix matr_A = std::get<0>(matrices);
-	CalculationMatrix matr_B = std::get<1>(matrices);
-	CalculationMatrix matr_C = std::get<2>(matrices);
+	// references, not copies: copying would allocate and copy every diagonal again
+	auto& [matr_A, matr_B, matr_C] = matrices;
 
 	// make RHS = B*f + C
 	DiagMatrix::iterator it_B;
@@ -96,13 +96,9 @@ std::tuple<CalculationMatrix, CalculationMatrix, CalculationMatrix> getCalculati
 	const Matrix1D<double>& Sources, const Matrix1D<double>& Losses,
 	double dt) {
 
+	// diagonals are zero-initialized on construction
 	CalculationMatrix matr_A(x_size, 1, 1, 1), matr_B(x_size, 1, 1, 0), matr_C(x_size, 1, 1, 0);
-
-	// Set all diagonals (1-D matrices) to 0
-	DiagMatrix::iterator it;
-	for (it = matr_A.begin(); it != matr_A.end(); it++)	it->second = 0;
-	for (it = matr_B.begin(); it != matr_B.end(); it++)	it->second = 0;
-	for (it = matr_C.begin(); it != matr_C.end(); it++)	it->second = 0;
+	const NeighbourDiagonals diagonals_A(matr_A);
 
 	// create a new model matrix
 	int ix, in, id1;
@@ -173,12 +169,12 @@ std::tuple<CalculationMatrix, CalculationMatrix, CalculationMatrix> getCalculati
 			// Dxx
 			if (x_size >= 3) {
 				// Writing the finite difference approximation of the diffusion operator into matrix A
-				SecondDerivativeApproximation_1D(matr_A, ix, "x_left", "x_right", x, Dxx, G, -0.5);
-				SecondDerivativeApproximation_1D(matr_A, ix, "x_right", "x_left", x, Dxx, G, -0.5);
+				SecondDerivativeApproximation_1D(diagonals_A, ix, in, DerivativeDirection::x_left, DerivativeDirection::x_right, x, Dxx, G, -0.5);
+				SecondDerivativeApproximation_1D(diagonals_A, ix, in, DerivativeDirection::x_right, DerivativeDirection::x_left, x, Dxx, G, -0.5);
 			}
 		}
 	}
 
-	return std::make_tuple(matr_A, matr_B, matr_C);
+	return std::make_tuple(std::move(matr_A), std::move(matr_B), std::move(matr_C));
 
-}
+}

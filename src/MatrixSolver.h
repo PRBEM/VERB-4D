@@ -32,6 +32,30 @@
 #include "BoundaryConditionType.hpp"
 
 /**
+ * Direction of a one-sided first derivative in a finite-difference approximation:
+ * x_left is ( f(x) - f(x-1) ) / dx, x_right uses x+1, and the same for y.
+ *
+ * An enum rather than a string, so building a diffusion matrix compares no strings.
+ */
+enum class DerivativeDirection { x_left, x_right, y_left, y_right };
+
+/**
+ * Pointers to the diagonals of a CalculationMatrix that connect a point with itself and its neighbours,
+ * looked up once, so that writing a finite-difference coefficient needs no std::map lookup.
+ *
+ * diag(dx, dy) is the diagonal of the point (ix + dx, iy + dy), for dx and dy in -1, 0, 1, or nullptr if
+ * the matrix has no such diagonal. The pointers are valid while the diagonals of the matrix are neither
+ * added, removed nor reallocated.
+ */
+class NeighbourDiagonals {
+public:
+	explicit NeighbourDiagonals(CalculationMatrix &matr);
+	double* diag(int dx, int dy = 0) const { return diagonals[dx + 1][dy + 1]; }
+private:
+	double* diagonals[3][3];
+};
+
+/**
  * @brief Adds boundary condition constraints to a diagonal matrix
  * 
  * @details This function modifies the coefficient matrix to enforce boundary conditions
@@ -181,20 +205,43 @@ void Lapack(
 
 void SecondDerivativeApproximation_1D(
 	CalculationMatrix &matr_A, int ix,
-	const std::string& FirstDerivative,
-	const std::string& SecondDerivative,
+	DerivativeDirection FirstDerivative,
+	DerivativeDirection SecondDerivative,
 	const Matrix1D<double> &x, ///< Coordinate x
 	const Matrix1D<double> &D, ///< Diffusion coefficient
 	const Matrix1D<double> &G, ///< Jacobian
 	double multiplicator
 );
 
-void GetDerivativeVector_2D(const std::string& derivativeType, int &dx, int &dy);
+/// SecondDerivativeApproximation_1D() for line `in` of the matrix whose diagonals are `diagonals`.
+void SecondDerivativeApproximation_1D(
+	const NeighbourDiagonals &diagonals, int ix, int in,
+	DerivativeDirection FirstDerivative,
+	DerivativeDirection SecondDerivative,
+	const Matrix1D<double> &x,
+	const Matrix1D<double> &D,
+	const Matrix1D<double> &G,
+	double multiplicator
+);
+
+void GetDerivativeVector_2D(DerivativeDirection derivativeType, int &dx, int &dy);
+
+/// SecondDerivativeApproximation_2D() for line `in` of the matrix whose diagonals are `diagonals`.
+void SecondDerivativeApproximation_2D(
+	const NeighbourDiagonals &diagonals,
+	int ix, int iy, int in,
+	DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
+	const Matrix2D<double> &x,
+	const Matrix2D<double> &y,
+	const Matrix2D<double> &D,
+	const Matrix2D<double> &G,
+	double multiplicator
+);
 
 void SecondDerivativeApproximation_2D(
 	CalculationMatrix &matr_A,
 	int ix, int iy,
-	const std::string& FirstDerivative, const std::string& SecondDerivative,
+	DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
 	const Matrix2D<double> &x, 				///< Coordinate x
 	const Matrix2D<double> &y,  				///< Coordinate y
 	const Matrix2D<double> &D, 				///< Diffusion coefficient
@@ -205,7 +252,7 @@ void SecondDerivativeApproximation_2D(
 void SecondDerivativeApproximation_2D_y(
 	CalculationMatrix &matr_A,
 	int ix, int iy,
-	std::string FirstDerivative, std::string SecondDerivative,
+	DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
 	Matrix2D<double> &x, 				///< Coordinate x
 	Matrix2D<double> &y,  				///< Coordinate y
 	Matrix2D<double> &D, 				///< Diffusion coefficient
@@ -216,7 +263,7 @@ void SecondDerivativeApproximation_2D_y(
 void AnySecondDerivativeApproximation_2D(
 	CalculationMatrix &matr_A,
 	int ix, int iy,
-	std::string FirstDerivative, std::string SecondDerivative,
+	DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
 	Matrix2D<double> &x, ///< Coordinate x
 	Matrix2D<double> &y, ///< Coordinate y
 	Matrix2D<double> &Coef1, ///< Coefficient outside of the term
@@ -227,7 +274,7 @@ void AnySecondDerivativeApproximation_2D(
 void AnySecondDerivativeApproximation_2D_y(
 	CalculationMatrix &matr_A,
 	int ix, int iy,
-	std::string FirstDerivative, std::string SecondDerivative,
+	DerivativeDirection FirstDerivative, DerivativeDirection SecondDerivative,
 	Matrix2D<double> &x, ///< Coordinate x
 	Matrix2D<double> &y, ///< Coordinate y
 	Matrix2D<double> &Coef1, ///< Coefficient outside of the term

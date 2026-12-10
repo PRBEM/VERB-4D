@@ -6560,6 +6560,18 @@ void CalculationMatrix::Initialize(int x_size, int y_size, int z_size, int n_of_
 	if (y_size > 0) this->total_size = this->total_size * y_size;
 	if (z_size > 0) this->total_size = this->total_size * z_size;
 
+	// Sets diagonal `id` to total_size zeros. A new diagonal gets its memory directly (not a copy of a
+	// temporary one), since Diffusion_1D() and Diffusion_2D() build their matrices in every call.
+	auto zeroed_diagonal = [this](int id) {
+		Matrix1D<double>& diagonal = (*this)[id];
+		if (!diagonal.initialized) {
+			diagonal.AllocateMemory(this->total_size);
+		} else if (diagonal.size_q1 != static_cast<size_t>(this->total_size)) {
+			diagonal = Matrix1D<double>(this->total_size);
+		}
+		diagonal = 0;
+	};
+
 	// initializing diagonals
 	int id;
 	// !!!	if (z_size > 0) { // means 3d
@@ -6570,8 +6582,7 @@ void CalculationMatrix::Initialize(int x_size, int y_size, int z_size, int n_of_
 					// calculating a diagonal number (id)
 					id = this->index1d(x, y, z);
 					// allocating memory for each diagonal
-					(*this)[id] = Matrix1D<double>(this->total_size);
-					(*this)[id] = 0;
+					zeroed_diagonal(id);
 				}
 			}
 		}
@@ -6582,8 +6593,7 @@ void CalculationMatrix::Initialize(int x_size, int y_size, int z_size, int n_of_
 				// calculating a diagonal number (id)
 				id = this->index1d(x, y);
 				// allocating memory for each diagonal
-				(*this)[id] = Matrix1D<double>(this->total_size);
-				(*this)[id] = 0;
+				zeroed_diagonal(id);
 			}
 		}
 		// !!!	} else if (x_size > 0) {
@@ -6592,8 +6602,7 @@ void CalculationMatrix::Initialize(int x_size, int y_size, int z_size, int n_of_
 			// calculating a diagonal number (id)
 			id = this->index1d(x);
 			// allocating memory for each diagonal
-			(*this)[id] = Matrix1D<double>(this->total_size);
-			(*this)[id] = 0;
+			zeroed_diagonal(id);
 		}
 	}
 
