@@ -75,6 +75,9 @@ private:
 	/// When the Matrix was last read from a file (seconds since 1970-01-01T00:00:00Z); the lowest value if never
 	int64_t last_update_time = std::numeric_limits<int64_t>::min();
 	bool is_limited = false;
+	/// Whether the current array holds the result of an earlier update(), made with the grids in result_grids
+	bool has_result = false;
+	const MatrixND* result_grids[4] = {nullptr, nullptr, nullptr, nullptr};
 
 	/// Last line position in the matrix scaling and limiting file
 	//long scale_pos=0, update_pos=0, Q1_from_pos=0, Q1_to_pos=0, Q2_from_pos=0, Q2_to_pos=0, Q3_from_pos=0, Q3_to_pos=0, Q4_from_pos=0, Q4_to_pos=0; 
@@ -116,6 +119,10 @@ private:
 public:
 	// original matrix
 	MatrixND original_arr;
+
+	/// If true, update() keeps the current array when nothing it is made from changed (no file read, scaling or
+	/// limits changed, the same grids). Only for matrices nobody else writes to: the members of an UpdatableListMatrix.
+	bool keep_unchanged_result = false;
 
 	// to simplify things
 	MatrixND& operator= (const MatrixND &M);
