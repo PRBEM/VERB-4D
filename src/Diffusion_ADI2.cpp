@@ -125,14 +125,14 @@ bool Diffusion_2D_ADI2(
 
 				// Dxx
 				if (x_size >= 3) {
-					SecondDerivativeApproximation_2D(matr_A_x, ix, iy, "x_left", "x_right", x, y, Dxx, G, -0.5);
-					SecondDerivativeApproximation_2D(matr_A_x, ix, iy, "x_right", "x_left", x, y, Dxx, G, -0.5);
+					SecondDerivativeApproximation_2D(matr_A_x, ix, iy, DerivativeDirection::x_left, DerivativeDirection::x_right, x, y, Dxx, G, -0.5);
+					SecondDerivativeApproximation_2D(matr_A_x, ix, iy, DerivativeDirection::x_right, DerivativeDirection::x_left, x, y, Dxx, G, -0.5);
 				}
 
 				// Dyy
 				if (y_size >= 3) {
-					//SecondDerivativeApproximation_2D(matr_B_x, ix, iy, "y_left", "y_right", x, y, Dyy, G, 0.5);
-					//SecondDerivativeApproximation_2D(matr_B_x, ix, iy, "y_right", "y_left", x, y, Dyy, G, 0.5);
+					//SecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::y_left, DerivativeDirection::y_right, x, y, Dyy, G, 0.5);
+					//SecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::y_right, DerivativeDirection::y_left, x, y, Dyy, G, 0.5);
 				}
 
 				// mixed
@@ -142,15 +142,15 @@ bool Diffusion_2D_ADI2(
 					// mixed terms half implicit-half explicit
 					//explicit part
 					// Dxy d2f/dxy
-					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, "y_left", "x_right", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, "y_right", "x_left", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, "y_left", "x_left", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, "y_right", "x_right", x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::y_left, DerivativeDirection::x_right, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::y_right, DerivativeDirection::x_left, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::y_left, DerivativeDirection::x_left, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::y_right, DerivativeDirection::x_right, x, y, Dxy, Coef2, 0.125);
 					// Dyx d2f/dyx
-					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, "x_left", "y_right", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, "x_right", "y_left", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, "x_left", "y_left", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, "x_right", "y_right", x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::x_left, DerivativeDirection::y_right, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::x_right, DerivativeDirection::y_left, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::x_left, DerivativeDirection::y_left, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B_x, ix, iy, DerivativeDirection::x_right, DerivativeDirection::y_right, x, y, Dyx, Coef2, 0.125);
 
 
 					// Implicit part (first derivatives)
@@ -328,14 +328,14 @@ bool Diffusion_2D_ADI2(
 
 				// Dxx
 				if (x_size >= 3) {
-					//SecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "x_left", "x_right", x, y, Dxx, G, 0.5);
-					//SecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "x_right", "x_left", x, y, Dxx, G, 0.5);
+					//SecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::x_left, DerivativeDirection::x_right, x, y, Dxx, G, 0.5);
+					//SecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::x_right, DerivativeDirection::x_left, x, y, Dxx, G, 0.5);
 				}
 
 				// Dyy
 				if (y_size >= 3) {
-					SecondDerivativeApproximation_2D_y(matr_A_y, ix, iy, "y_left", "y_right", x, y, Dyy, G, -0.5);
-					SecondDerivativeApproximation_2D_y(matr_A_y, ix, iy, "y_right", "y_left", x, y, Dyy, G, -0.5);
+					SecondDerivativeApproximation_2D_y(matr_A_y, ix, iy, DerivativeDirection::y_left, DerivativeDirection::y_right, x, y, Dyy, G, -0.5);
+					SecondDerivativeApproximation_2D_y(matr_A_y, ix, iy, DerivativeDirection::y_right, DerivativeDirection::y_left, x, y, Dyy, G, -0.5);
 				}
 
 				// mixed
@@ -344,15 +344,15 @@ bool Diffusion_2D_ADI2(
 					// mixed terms half implicit-half explicit
 					//explicit part
 					// Dxy d2f/dxy
-					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "y_left", "x_right", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "y_right", "x_left", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "y_left", "x_left", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "y_right", "x_right", x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::y_left, DerivativeDirection::x_right, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::y_right, DerivativeDirection::x_left, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::y_left, DerivativeDirection::x_left, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::y_right, DerivativeDirection::x_right, x, y, Dxy, Coef2, 0.125);
 					// Dyx d2f/dyx
-					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "x_left", "y_right", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "x_right", "y_left", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "x_left", "y_left", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, "x_right", "y_right", x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::x_left, DerivativeDirection::y_right, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::x_right, DerivativeDirection::y_left, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::x_left, DerivativeDirection::y_left, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B_y, ix, iy, DerivativeDirection::x_right, DerivativeDirection::y_right, x, y, Dyx, Coef2, 0.125);
 
 
 					// Implicit part (first derivatives)
@@ -525,14 +525,14 @@ bool MakeModelMatrix_2D_ADI2_x(CalculationMatrix &matr_A, CalculationMatrix &mat
 
 				// Dxx
 				if (x_size >= 3) {
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "x_left", "x_right", x, y, Dxx, G, -0.5);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "x_right", "x_left", x, y, Dxx, G, -0.5);
+					SecondDerivativeApproximation_2D(matr_A, ix, iy, DerivativeDirection::x_left, DerivativeDirection::x_right, x, y, Dxx, G, -0.5);
+					SecondDerivativeApproximation_2D(matr_A, ix, iy, DerivativeDirection::x_right, DerivativeDirection::x_left, x, y, Dxx, G, -0.5);
 				}
 
 				// Dyy
 				if (y_size >= 3) {
-					//SecondDerivativeApproximation_2D(matr_B, ix, iy, "y_left", "y_right", x, y, Dyy, G, 0.5);
-					//SecondDerivativeApproximation_2D(matr_B, ix, iy, "y_right", "y_left", x, y, Dyy, G, 0.5);
+					//SecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::y_left, DerivativeDirection::y_right, x, y, Dyy, G, 0.5);
+					//SecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::y_right, DerivativeDirection::y_left, x, y, Dyy, G, 0.5);
 				}
 
 				// mixed
@@ -542,15 +542,15 @@ bool MakeModelMatrix_2D_ADI2_x(CalculationMatrix &matr_A, CalculationMatrix &mat
 					// mixed terms half implicit-half explicit
 					//explicit part
 					// Dxy d2f/dxy
-					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, "y_left", "x_right", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, "y_right", "x_left", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, "y_left", "x_left", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, "y_right", "x_right", x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::y_left, DerivativeDirection::x_right, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::y_right, DerivativeDirection::x_left, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::y_left, DerivativeDirection::x_left, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::y_right, DerivativeDirection::x_right, x, y, Dxy, Coef2, 0.125);
 					// Dyx d2f/dyx
-					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, "x_left", "y_right", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, "x_right", "y_left", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, "x_left", "y_left", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, "x_right", "y_right", x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::x_left, DerivativeDirection::y_right, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::x_right, DerivativeDirection::y_left, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::x_left, DerivativeDirection::y_left, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D(matr_B, ix, iy, DerivativeDirection::x_right, DerivativeDirection::y_right, x, y, Dyx, Coef2, 0.125);
 
 
 					// Implicit part (first derivatives)
@@ -681,14 +681,14 @@ bool MakeModelMatrix_2D_ADI2_y(CalculationMatrix &matr_A, CalculationMatrix &mat
 
 				// Dxx
 				if (x_size >= 3) {
-					//SecondDerivativeApproximation_2D_y(matr_B, ix, iy, "x_left", "x_right", x, y, Dxx, G, 0.5);
-					//SecondDerivativeApproximation_2D_y(matr_B, ix, iy, "x_right", "x_left", x, y, Dxx, G, 0.5);
+					//SecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::x_left, DerivativeDirection::x_right, x, y, Dxx, G, 0.5);
+					//SecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::x_right, DerivativeDirection::x_left, x, y, Dxx, G, 0.5);
 				}
 
 				// Dyy
 				if (y_size >= 3) {
-					SecondDerivativeApproximation_2D_y(matr_A, ix, iy, "y_left", "y_right", x, y, Dyy, G, -0.5);
-					SecondDerivativeApproximation_2D_y(matr_A, ix, iy, "y_right", "y_left", x, y, Dyy, G, -0.5);
+					SecondDerivativeApproximation_2D_y(matr_A, ix, iy, DerivativeDirection::y_left, DerivativeDirection::y_right, x, y, Dyy, G, -0.5);
+					SecondDerivativeApproximation_2D_y(matr_A, ix, iy, DerivativeDirection::y_right, DerivativeDirection::y_left, x, y, Dyy, G, -0.5);
 				}
 
 				// mixed
@@ -697,15 +697,15 @@ bool MakeModelMatrix_2D_ADI2_y(CalculationMatrix &matr_A, CalculationMatrix &mat
 					// mixed terms half implicit-half explicit
 					//explicit part
 					// Dxy d2f/dxy
-					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, "y_left", "x_right", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, "y_right", "x_left", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, "y_left", "x_left", x, y, Dxy, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, "y_right", "x_right", x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::y_left, DerivativeDirection::x_right, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::y_right, DerivativeDirection::x_left, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::y_left, DerivativeDirection::x_left, x, y, Dxy, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::y_right, DerivativeDirection::x_right, x, y, Dxy, Coef2, 0.125);
 					// Dyx d2f/dyx
-					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, "x_left", "y_right", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, "x_right", "y_left", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, "x_left", "y_left", x, y, Dyx, Coef2, 0.125);
-					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, "x_right", "y_right", x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::x_left, DerivativeDirection::y_right, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::x_right, DerivativeDirection::y_left, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::x_left, DerivativeDirection::y_left, x, y, Dyx, Coef2, 0.125);
+					AnySecondDerivativeApproximation_2D_y(matr_B, ix, iy, DerivativeDirection::x_right, DerivativeDirection::y_right, x, y, Dyx, Coef2, 0.125);
 
 
 					// Implicit part (first derivatives)

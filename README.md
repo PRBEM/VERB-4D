@@ -35,7 +35,7 @@ The default builds need no submodule. Fetch only the ones your build options nee
 * A C++17 compiler, e.g. gcc 10.2 or above. If CMake picks the wrong one, set `CXX`, e.g. `export CXX=/u/local/compilers/gcc/10.2.0/bin/g++`.
 * LAPACK and BLAS (e.g. `apt install liblapack-dev` or `brew install lapack`), or OpenBLAS (see the table above), or Intel's MKL.
 * OpenMP (optional; without it the solver runs serially).
-* netCDF C library (netcdf-c), only with `-DNETCDF_IO=ON`: e.g. `libnetcdf-dev` (Debian/Ubuntu), `netcdf` (Homebrew), `libnetcdf` (conda-forge), `netcdf-c` (vcpkg).
+* netCDF C library (netcdf-c) 4.9.0 or newer, only with `-DNETCDF_IO=ON`: e.g. `libnetcdf-dev` (Debian/Ubuntu), `netcdf` (Homebrew), `libnetcdf` (conda-forge), `netcdf-c` (vcpkg).
 * For [Install with uv](#install-with-uv): [uv](https://docs.astral.sh/uv/). uv fetches CMake if the system has none or one older than 3.15.
 * For [Build with CMake](#build-with-cmake): CMake 3.14 or above.
 * A Fortran compiler only to build OpenBLAS; without one, OpenBLAS is compiled from C.
@@ -66,7 +66,8 @@ The package is built with these [compilation flags](#list-of-compilation-flags):
 | `PYTHON_BINDINGS` | `ON` |
 | `BLAS_TYPE` | `LAPACK` (the system LAPACK; the only one tested for this install) |
 | `FAST_CONVECTION` | `ON` (unlike the plain CMake build, where it is `OFF`) |
-| `USE_PPFV`, `DATA_ASSIMILATION`, `LU_CACHING`, `SAVE_PSD_LOST_CONV`, `NETCDF_IO` | `OFF` |
+| `LU_CACHING` | `ON` (unlike the plain CMake build, where it is `OFF`) |
+| `USE_PPFV`, `DATA_ASSIMILATION`, `SAVE_PSD_LOST_CONV`, `NETCDF_IO` | `OFF` |
 
 Change one with `-C` (pip takes the same option):
 ```
@@ -115,7 +116,7 @@ CMake again.
 | -DFAST_CONVECTION | Bool to decide convection step size in Convection_2D | ON, OFF |
 | -DPYTHON_BINDINGS | Bool whether the python-bindings-library will be compiled | ON, OFF |
 | -DSAVE_PSD_LOST_CONV | Bool whether the lost PSD during Convection_2d will be saved | ON, OFF |
-| -DLU_CACHING | Bool whether LU caching will be used for local diffusion. It's faster, but needs more memory. | ON, OFF |
+| -DLU_CACHING | Bool whether LU caching will be used for local diffusion (`inversion_method = Lapack`): the LU decomposition of each (P, R) point is kept and only recomputed when DVV, DVK, DKK, the local losses or the Jacobian change. Same results, much faster local diffusion, but needs (3 K_size + 4) * V_size * K_size * 8 bytes per (P, R) point (5.5 MB for V_size = 60, K_size = 61). | ON, OFF |
 | -DUSE_PPFV | Bool whether the positive-preserving finite volume method should be compiled | ON, OFF |
 | -DNETCDF_IO | Bool whether NetCDF input and output (`io_method = netcdf`) will be compiled; needs netcdf-c. Found via its CMake config (`-DnetCDF_DIR`) or pkg-config. | ON, OFF |
 

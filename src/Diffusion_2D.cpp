@@ -50,11 +50,15 @@ bool Diffusion_2D(
 		matr_A(x_size, y_size, 1, 1),
 		matr_B(x_size, y_size, 1, 0),
 		matr_C(x_size, y_size, 1, 0);
+	const NeighbourDiagonals diagonals_A(matr_A);
 
-	DiagMatrix::iterator it;
-	for (it = matr_A.begin(); it != matr_A.end(); it++)	it->second = 0;
-	for (it = matr_B.begin(); it != matr_B.end(); it++)	it->second = 0;
-	for (it = matr_C.begin(); it != matr_C.end(); it++)	it->second = 0;
+#ifdef LU_CACHING
+	// Lapack() reads matr_A only to recompute the LU decomposition, so the inner points of matr_A
+	// are left out otherwise (the boundary rows are cheap and written anyway).
+	const bool build_A = recompute_lu;
+#else
+	const bool build_A = true;
+#endif
 
 	//
 	// Create matrix form of the Fokker-Planck equation: matr_A * PSD(t+1) = matr_B * PSD(t) + matr_C
@@ -88,41 +92,43 @@ bool Diffusion_2D(
 
 				// now we are sure we are not on a boundary, can do the Fokker-Planck equation approximation in the inner area
 
-				// f^{t+1}/dt
-				matr_A[0][in] += 1.0 / dt;
 				// f^{t}/dt
 				matr_B[0][in] += 1.0 / dt;
-
-				// Sources and losses
-				// + Sources - Losses * f(t+1)
+				// + Sources
 				matr_C[0][in] += Sources[ix][iy];
-				matr_A[0][in] -= Losses[ix][iy];
+
+				if (!build_A) continue;
+
+				// f^{t+1}/dt
+				diagonals_A.diag(0, 0)[in] += 1.0 / dt;
+				// - Losses * f(t+1)
+				diagonals_A.diag(0, 0)[in] -= Losses[ix][iy];
 
 				// Dxx
 				if (x_size >= 3) {
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "x_left", "x_right", x, y, Dxx, G, -0.5);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "x_right", "x_left", x, y, Dxx, G, -0.5);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::x_left, DerivativeDirection::x_right, x, y, Dxx, G, -0.5);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::x_right, DerivativeDirection::x_left, x, y, Dxx, G, -0.5);
 				}
 
 				// Dyy
 				if (y_size >= 3) {
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "y_left", "y_right", x, y, Dyy, G, -0.5);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "y_right", "y_left", x, y, Dyy, G, -0.5);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::y_left, DerivativeDirection::y_right, x, y, Dyy, G, -0.5);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::y_right, DerivativeDirection::y_left, x, y, Dyy, G, -0.5);
 				}
 
 				// mixed
 				if (x_size >= 3 && y_size >= 3) {
 					// d/dx Dxy d/dy f
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "y_left", "x_right", x, y, Dxy, G, -0.25);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "y_right", "x_left", x, y, Dxy, G, -0.25);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "y_left", "x_left", x, y, Dxy, G, -0.25);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "y_right", "x_right", x, y, Dxy, G, -0.25);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::y_left, DerivativeDirection::x_right, x, y, Dxy, G, -0.25);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::y_right, DerivativeDirection::x_left, x, y, Dxy, G, -0.25);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::y_left, DerivativeDirection::x_left, x, y, Dxy, G, -0.25);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::y_right, DerivativeDirection::x_right, x, y, Dxy, G, -0.25);
 
 					// d/dy Dyx d/dx f
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "x_left", "y_right", x, y, Dyx, G, -0.25);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "x_right", "y_left", x, y, Dyx, G, -0.25);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "x_left", "y_left", x, y, Dyx, G, -0.25);
-					SecondDerivativeApproximation_2D(matr_A, ix, iy, "x_right", "y_right", x, y, Dyx, G, -0.25);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::x_left, DerivativeDirection::y_right, x, y, Dyx, G, -0.25);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::x_right, DerivativeDirection::y_left, x, y, Dyx, G, -0.25);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::x_left, DerivativeDirection::y_left, x, y, Dyx, G, -0.25);
+					SecondDerivativeApproximation_2D(diagonals_A, ix, iy, in, DerivativeDirection::x_right, DerivativeDirection::y_right, x, y, Dyx, G, -0.25);
 				}
 
 			}

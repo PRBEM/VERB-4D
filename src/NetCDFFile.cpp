@@ -335,7 +335,7 @@ void File::defineDimension(const std::string& name, size_t length) {
 }
 
 void File::defineDouble(const std::string& name, const std::vector<std::string>& dimensions,
-		const std::vector<size_t>& chunks, int deflate_level) {
+		const std::vector<size_t>& chunks, int deflate_level, int significant_bits) {
 	std::vector<int> dimids;
 	for (const std::string& dimension : dimensions) dimids.push_back(dimid(dimension));
 	int id = -1;
@@ -351,6 +351,11 @@ void File::defineDouble(const std::string& name, const std::vector<std::string>&
 	}
 	if (deflate_level > 0) {
 		check(nc_def_var_deflate(ncid_, id, 1, 1, deflate_level), "cannot set the compression of " + name);
+	}
+	if (significant_bits > 0) {
+		// the rounding is stored with the variable: netcdf-c also applies it to records written after a reopen
+		check(nc_def_var_quantize(ncid_, id, NC_QUANTIZE_BITROUND, significant_bits),
+			"cannot set the quantization of " + name);
 	}
 }
 
@@ -553,8 +558,8 @@ void writeInput(const std::string& path, const std::string& variable, const doub
 	for (const std::string& dimension : GRID_DIMS) {
 		chunks.push_back(grid.axis(dimension).size());
 	}
-	// one chunk for the whole variable, compressed as verb4dpy writes its inputs (save_netcdf_input)
-	file.defineDouble(variable, {"P", "R", "V", "K"}, chunks, 1);
+	// one chunk for the whole variable, compressed and rounded as verb4dpy writes its inputs (save_netcdf_input)
+	file.defineDouble(variable, {"P", "R", "V", "K"}, chunks, 1, SIGNIFICANT_BITS);
 	file.endDefine();
 	writeGridCoordinates(file, grid);
 	file.writeDouble(variable, data);
@@ -597,7 +602,7 @@ PSDOutput PSDOutput::create(const std::string& path, const GridAxes& grid) {
 	file.putAttribute("time", "standard_name", "time");
 	file.putAttribute("time", "units", "seconds since 1970-01-01T00:00:00Z");
 	file.putAttribute("time", "calendar", "standard");
-	file.defineDouble("PSD", {"time", "P", "R", "V", "K"}, psd_chunks, 1);
+	file.defineDouble("PSD", {"time", "P", "R", "V", "K"}, psd_chunks, 1, SIGNIFICANT_BITS);
 	file.putAttribute("PSD", "long_name", "phase space density");
 	file.endDefine();
 

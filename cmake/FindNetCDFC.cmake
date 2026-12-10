@@ -51,4 +51,12 @@ if(NOT TARGET VERB4D::netcdf)
         "Or build without NetCDF IO: -DNETCDF_IO=OFF.")
 endif()
 
+# The data variables are rounded with nc_def_var_quantize (BitRound), which netcdf-c has since 4.9.0
+if(NETCDFC_VERSION AND NETCDFC_VERSION VERSION_LESS 4.9.0)
+    message(FATAL_ERROR
+        "NETCDF_IO needs netcdf-c 4.9.0 or newer (for nc_def_var_quantize), found ${NETCDFC_VERSION} via "
+        "${NETCDFC_FOUND_BY}. Install a newer netcdf-c (e.g. conda install -c conda-forge libnetcdf) or build "
+        "without NetCDF IO: -DNETCDF_IO=OFF.")
+endif()
+
 message(STATUS "netCDF C library ${NETCDFC_VERSION} found via ${NETCDFC_FOUND_BY}")

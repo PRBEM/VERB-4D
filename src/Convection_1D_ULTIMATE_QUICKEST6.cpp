@@ -11,6 +11,9 @@
 #include "Convection_1D_ULTIMATE_QUICKEST6.h"
 #include "BoundaryConditionType.hpp"
 
+#include <cmath>
+#include <vector>
+
 /** Using the Standard namespace
  */
 using namespace std;
@@ -18,6 +21,103 @@ using namespace std;
 #define gst 5
 #define uw_n 4
 #define dw_n 5
+
+namespace {
+
+constexpr bool always_3rd_order  = false;
+constexpr bool always_5rd_order  = false;
+constexpr bool always_7rd_order  = false;
+
+constexpr double three_factorial = 3 * 2 * 1;
+constexpr double five_factorial  = 5 * 4 * three_factorial;
+constexpr double seven_factorial = 7 * 6 * five_factorial;
+constexpr double nine_factorial  = 9 * 8 * seven_factorial;
+
+/**
+ * Unlimited ULTIMATE QUICKEST value of PSD at the face left of point ix, of the 1D grid with gst ghost points.
+ *
+ * @param t PSD at point ix: &PSD_t[gst + ix]; t[-5] to t[4] are read
+ * @param courant_right Courant number at the face
+ */
+inline double quickest_face_value(const double* t, double courant_right) {
+    const double courant_squared = courant_right * courant_right;
+    const double courant_abs = std::fabs(courant_right);
+
+    // PSD down-wind, center, and up-wind (Page 33). For a positive velocity the centre is left of the face, the
+    // up-wind points further left and the down-wind points right of it; for a negative velocity it is mirrored.
+    // Both candidates are read and one is selected, so that no branch keeps the loop over faces from vectorizing.
+    const bool positive = courant_right >= 0;
+    const double t_m1 = t[-1], t_0 = t[0];
+    const double PSD_C = positive ? t_m1 : t_0;
+    double PSD_U[uw_n + 1], PSD_D[dw_n + 1];
+    for (int ig = 1; ig <= uw_n; ig++) {
+        const double left = t[-1 - ig], right = t[ig];
+        PSD_U[ig] = positive ? left : right;
+    }
+    for (int ig = 1; ig <= dw_n; ig++) {
+        const double right = t[-1 + ig], left = t[-ig];
+        PSD_D[ig] = positive ? right : left;
+    }
+
+    // From now on, only PSD_D, PSD_U, and PSD_C are in use
+    // notes from Hayley: Because we only use PSD_D, PSD_U, and PSD_C, which we set based on the velocity direction
+    // we now no longer need to consider the sign of the velocity - the absolute value is now used.
+
+    double psd_face_right = 0.5 * (PSD_C + PSD_D[1]);  // A.1
+
+    const double d1 = PSD_C - PSD_D[1];  // A.2
+    // 2 order
+    psd_face_right += 0.5 * courant_abs * d1;
+
+    // Using table A1 to get the coefficients for the odd differences and table A2 for the even differences
+    // Even is divided by 2
+    const double D2 = (PSD_U[1] - PSD_C - PSD_D[1] + PSD_D[2]) / 2;    // A.3
+    const double d3 = PSD_U[1] - 3 * PSD_C + 3 * PSD_D[1] - PSD_D[2];  //
+
+    if (always_3rd_order) {  // !never_3rd_order && (always_3rd_order || (CURVAV < THC1 && GRAD < THG))) {
+        // 3 order - QUICKEST method
+        psd_face_right += (courant_squared - 1) / three_factorial * (D2 + d3 / 2);  // A.16
+
+    } else {
+        // 4 order - PSD_f is still second order
+        psd_face_right += (courant_squared - 1) / three_factorial * (D2 + courant_abs / 4 * d3);
+
+        const double D4 = (PSD_U[2] - 3 * PSD_U[1] + 2 * PSD_C + 2 * PSD_D[1] - 3 * PSD_D[2] + PSD_D[3]) / 2;
+        const double d5 = PSD_U[2] - 5 * PSD_U[1] + 10 * PSD_C - 10 * PSD_D[1] + 5 * PSD_D[2] - PSD_D[3];
+
+        if (always_5rd_order) {  // !never_5rd_order && always_5rd_order) {
+            // 5 order
+            psd_face_right += (courant_squared - 1) * (courant_squared - 4) / five_factorial * (D4 + d5 / 2);
+
+        } else {
+            // 6 order - PSD_f is still 4th order.
+            psd_face_right += (courant_squared - 1) * (courant_squared - 4) / five_factorial * (D4 + courant_abs / 6 * d5);
+
+            const double D6 = (PSD_U[3] - 5 * PSD_U[2] + 9 * PSD_U[1] - 5 * PSD_C - 5 * PSD_D[1] + 9 * PSD_D[2] - 5 * PSD_D[3] + PSD_D[4]) / 2;
+            const double d7 = PSD_U[3] - 7 * PSD_U[2] + 21 * PSD_U[1] - 35 * PSD_C + 35 * PSD_D[1] - 21 * PSD_D[2] + 7 * PSD_D[3] - PSD_D[4];
+
+            if (always_7rd_order) {  // !never_7rd_order && (always_7rd_order || (CURVAV < THC2 && GRAD < THG))) {
+                // 7 order
+                psd_face_right += (courant_squared - 1) * (courant_squared - 4) * (courant_squared - 9) / seven_factorial * (D6 + d7 / 2);
+            } else {
+                // I think there is a bug somewhere here for 8-9 orders :( <- this comment is not from hayley
+                // 8 order
+                psd_face_right += (courant_squared - 1) * (courant_squared - 4) * (courant_squared - 9) / seven_factorial * (D6 + courant_abs / 8 * d7);
+
+                // 8 even:  +1 -7 +20 -28 +14  +14  -28 +20 -7 +1
+                // 9 odd: +1 -9 +36 -84 +126 -126 +84 -36 +9 -1
+                const double D8 = (PSD_U[4] - 7 * PSD_U[3] + 20 * PSD_U[2] - 28 * PSD_U[1] + 14 * PSD_C + 14 * PSD_D[1] - 28 * PSD_D[2] + 20 * PSD_D[3] - 7 * PSD_D[4] + PSD_D[5]) / 2;
+                const double d9 = PSD_U[4] - 9 * PSD_U[3] + 36 * PSD_U[2] - 84 * PSD_U[1] + 126 * PSD_C - 126 * PSD_D[1] + 84 * PSD_D[2] - 36 * PSD_D[3] + 9 * PSD_D[4] - PSD_D[5];
+                // 9 order
+                psd_face_right += (courant_squared - 1) * (courant_squared - 4) * (courant_squared - 9) * (courant_squared - 16) / nine_factorial * (D8 + d9 / 2);
+            }
+        }
+    }
+
+    return psd_face_right;
+}
+
+} // namespace
 
 bool Convection_1D_ULTIMATE_QUICKEST6( 
 		Matrix1D<double> &PSD, 
@@ -30,11 +130,21 @@ bool Convection_1D_ULTIMATE_QUICKEST6(
 {
     constexpr bool use_limiting      = true;
     constexpr bool use_discriminator = true;
-    constexpr bool always_3rd_order  = false;
-    constexpr bool always_5rd_order  = false;
-    constexpr bool always_7rd_order  = false;
     
-    Matrix1D<double> CourNum(x_size);  // Courant number
+    // Scratch arrays. They are thread_local and reused, since this function is called for every
+    // 1D slice in every sub-time step and allocating them each time cost ~15% of the convection run time.
+    // They only grow (every element that is read was written before in the same call, as with the uninitialized
+    // Matrix1D arrays they replace); zeroing them in every call cost ~6% of the convection run time.
+    const auto at_least = [](std::vector<double>& array, int size) {
+        if (array.size() < static_cast<size_t>(size)) array.resize(size);
+    };
+    thread_local std::vector<double> CourNum;  // Courant number
+    thread_local std::vector<double> PSD_t;
+    thread_local std::vector<double> PSD_unlimited;
+    thread_local std::vector<double> PSD_unlimited_t;
+    thread_local std::vector<double> PSD_faces;
+    thread_local std::vector<double> courant_faces;  // Courant number at the face left of each point
+    at_least(CourNum, x_size);
     double dx = (x[1] - x[0]);  // FIXME - will work only for regular (uniform) grid
 
     double maxCourNum   = 1;
@@ -44,7 +154,8 @@ bool Convection_1D_ULTIMATE_QUICKEST6(
 
     double dt = dt_total / num_steps;
 
-    CourNum = Ux / dx * dt;
+    for (int ix = 0; ix < x_size; ix++)
+        CourNum[ix] = Ux[ix] / dx * dt;
     const double courant_max = std::abs(ux_max / dx * dt);
     if (courant_max > 1) {
         Logger::error << "max(CourNum) = " << courant_max << ", calculation can't be performed." << endl;
@@ -62,25 +173,19 @@ bool Convection_1D_ULTIMATE_QUICKEST6(
     // bool never_5rd_order = false
     // bool never_7rd_order = false
 
-    constexpr double three_factorial = 3 * 2 * 1;
-    constexpr double five_factorial  = 5 * 4 * three_factorial;
-    constexpr double seven_factorial = 7 * 6 * five_factorial;
-    constexpr double nine_factorial  = 9 * 8 * seven_factorial;
 
     // Temporary PSD to use during calculations, includes ghost points
-    Matrix1D<double> PSD_t(x_size + gst + gst);
-    
-    Matrix1D<double> PSD_unlimited;
-    Matrix1D<double> PSD_unlimited_t;
-    Matrix1D<double> PSD_faces;
+    at_least(PSD_t, x_size + gst + gst);
+    at_least(PSD_faces, x_size);
+    at_least(courant_faces, x_size);
+
     if(use_limiting)
     {
-        PSD_unlimited.AllocateMemory(x_size);
-        PSD_unlimited_t.AllocateMemory(x_size + gst + gst);
-        PSD_faces.AllocateMemory(x_size);
+        at_least(PSD_unlimited, x_size);
+        at_least(PSD_unlimited_t, x_size + gst + gst);
     }
     // if no limiter is used, write directly to PSD
-    Matrix1D<double>& PSD_out = use_limiting ? PSD_unlimited : PSD;
+    double* PSD_out = use_limiting ? PSD_unlimited.data() : &PSD[0];
 
     int ig;  // ghost points iterator
     for (int it = 0; it < num_steps; it++) {
@@ -143,113 +248,35 @@ bool Convection_1D_ULTIMATE_QUICKEST6(
         }
 
         // All equations and formulas for these calculations can be found at http://www.hadian.ir/teaching/CompHydr/3.pdf
-        // Start calculation
-        double psd_face_left = 0.0, psd_face_right = 0.0, courant_left = 0.0, courant_right = 0.0;
-        for (int ix = 0; ix <= x_size - 1; ix++) {
-            // calculate at ix = 0 if the boundary condition is periodic
-            if (ix == 0) {                           // special case
-                if (x_LBC_type == BoundaryConditionType::Periodic) {  // Periodic
-                    courant_right = (CourNum[x_size - 2] + CourNum[0]) / 2;
-                    // CourNum_f = CourNum[0];
-                } else {
-                    continue;  // skip to the next ix - we need to calculate at ix = 1 only for periodic conditions
-                }
-            } else {
-                courant_right = (CourNum[ix - 1] + CourNum[ix]) / 2;
-                // CourNum_f = CourNum[ix];
+        // The value at a face depends only on PSD_t around it, so the face values get a loop of their own, which the
+        // compiler vectorizes. The update of PSD_out, which carries the left face along, follows in a second loop.
+        // ix == 0 is a face only for periodic conditions.
+        const int ix_first = (x_LBC_type == BoundaryConditionType::Periodic) ? 0 : 1;
+        if (ix_first == 0) {
+            courant_faces[0] = (CourNum[x_size - 2] + CourNum[0]) / 2;
+        }
+        for (int ix = 1; ix <= x_size - 1; ix++) {
+            courant_faces[ix] = (CourNum[ix - 1] + CourNum[ix]) / 2;
+        }
+        {
+            const double* const psd_t   = PSD_t.data();
+            const double* const courant = courant_faces.data();
+            double* const faces         = PSD_faces.data();
+            for (int ix = ix_first; ix <= x_size - 1; ix++) {
+                faces[ix] = quickest_face_value(psd_t + gst + ix, courant[ix]);
             }
-            
-            const double courant_squared = courant_right * courant_right;
-            const double courant_abs = std::fabs(courant_right);
+        }
 
-            // PSD down-wind, center, and up-wind
-            double PSD_U[uw_n + 1], PSD_D[dw_n + 1], PSD_C;
-            
-            // Copy values into PSD_U, PSD_C, and PSD_D to use only these later
-            if (courant_right >= 0) {  // Page 33
-                for (ig = 1; ig <= uw_n; ig++)
-                    PSD_U[ig] = PSD_t[gst + ix - 1 - ig];
-
-                PSD_C = PSD_t[gst + ix - 1];
-
-                for (ig = 1; ig <= dw_n; ig++)
-                    PSD_D[ig] = PSD_t[gst + ix - 1 + ig];
-
-            } else {
-                for (ig = 1; ig <= dw_n; ig++)
-                    PSD_D[ig] = PSD_t[gst + ix - ig];
-
-                PSD_C = PSD_t[gst + ix];
-
-                for (ig = 1; ig <= uw_n; ig++)
-                    PSD_U[ig] = PSD_t[gst + ix + ig];
-            }
-
-            // From now on, only PSD_D, PSD_U, and PSD_C are in use
-            // notes from Hayley: Because we only use PSD_D, PSD_U, and PSD_C, which we set based on the velocity direction
-            // we now no longer need to consider the sign of the velocity - the absolute value is now used.
-
-            psd_face_right = 0.5 * (PSD_C + PSD_D[1]);  // A.1
-
-            const double d1 = PSD_C - PSD_D[1];  // A.2
-            // 2 order
-            psd_face_right += 0.5 * courant_abs * d1;
-
-            // Using table A1 to get the coefficients for the odd differences and table A2 for the even differences
-            // Even is divided by 2
-            const double D2 = (PSD_U[1] - PSD_C - PSD_D[1] + PSD_D[2]) / 2;    // A.3
-            const double d3 = PSD_U[1] - 3 * PSD_C + 3 * PSD_D[1] - PSD_D[2];  //
-
-            if (always_3rd_order) {  // !never_3rd_order && (always_3rd_order || (CURVAV < THC1 && GRAD < THG))) {
-                // 3 order - QUICKEST method
-                psd_face_right += (courant_squared - 1) / three_factorial * (D2 + d3 / 2);  // A.16
-
-            } else {
-                // 4 order - PSD_f is still second order
-                psd_face_right += (courant_squared - 1) / three_factorial * (D2 + courant_abs / 4 * d3);
-
-                const double D4 = (PSD_U[2] - 3 * PSD_U[1] + 2 * PSD_C + 2 * PSD_D[1] - 3 * PSD_D[2] + PSD_D[3]) / 2;
-                const double d5 = PSD_U[2] - 5 * PSD_U[1] + 10 * PSD_C - 10 * PSD_D[1] + 5 * PSD_D[2] - PSD_D[3];
-
-                if (always_5rd_order) {  // !never_5rd_order && always_5rd_order) {
-                    // 5 order
-                    psd_face_right += (courant_squared - 1) * (courant_squared - 4) / five_factorial * (D4 + d5 / 2);
-
-                } else {
-                    // 6 order - PSD_f is still 4th order.
-                    psd_face_right += (courant_squared - 1) * (courant_squared - 4) / five_factorial * (D4 + courant_abs / 6 * d5);
-
-                    const double D6 = (PSD_U[3] - 5 * PSD_U[2] + 9 * PSD_U[1] - 5 * PSD_C - 5 * PSD_D[1] + 9 * PSD_D[2] - 5 * PSD_D[3] + PSD_D[4]) / 2;
-                    const double d7 = PSD_U[3] - 7 * PSD_U[2] + 21 * PSD_U[1] - 35 * PSD_C + 35 * PSD_D[1] - 21 * PSD_D[2] + 7 * PSD_D[3] - PSD_D[4];
-
-                    if (always_7rd_order) {  // !never_7rd_order && (always_7rd_order || (CURVAV < THC2 && GRAD < THG))) {
-                        // 7 order
-                        psd_face_right += (courant_squared - 1) * (courant_squared - 4) * (courant_squared - 9) / seven_factorial * (D6 + d7 / 2);
-                    } else {
-                        // I think there is a bug somewhere here for 8-9 orders :( <- this comment is not from hayley
-                        // 8 order
-                        psd_face_right += (courant_squared - 1) * (courant_squared - 4) * (courant_squared - 9) / seven_factorial * (D6 + courant_abs / 8 * d7);
-
-                        // 8 even:  +1 -7 +20 -28 +14  +14  -28 +20 -7 +1
-                        // 9 odd: +1 -9 +36 -84 +126 -126 +84 -36 +9 -1
-                        const double D8 = (PSD_U[4] - 7 * PSD_U[3] + 20 * PSD_U[2] - 28 * PSD_U[1] + 14 * PSD_C + 14 * PSD_D[1] - 28 * PSD_D[2] + 20 * PSD_D[3] - 7 * PSD_D[4] + PSD_D[5]) / 2;
-                        const double d9 = PSD_U[4] - 9 * PSD_U[3] + 36 * PSD_U[2] - 84 * PSD_U[1] + 126 * PSD_C - 126 * PSD_D[1] + 84 * PSD_D[2] - 36 * PSD_D[3] + 9 * PSD_D[4] - PSD_D[5];
-                        // 9 order
-                        psd_face_right += (courant_squared - 1) * (courant_squared - 4) * (courant_squared - 9) * (courant_squared - 16) / nine_factorial * (D8 + d9 / 2);
-                    }
-                }
-            }
-
+        double psd_face_left = 0.0, courant_left = 0.0;
+        for (int ix = ix_first; ix <= x_size - 1; ix++) {
+            const double psd_face_right = PSD_faces[ix];
+            const double courant_right  = courant_faces[ix];
             // update PSD_out
             // courant_left, courant_right are values on left and right faces (between (i and i-1), and (i and i+1))
             if (ix > 0)  // special case
             {
                 // (7)
                 PSD_out[ix-1] = PSD[ix - 1] - (courant_right * psd_face_right - courant_left * psd_face_left);
-            }
-            if(use_limiting)
-            {
-                PSD_faces[ix] = psd_face_right;
             }
             psd_face_left = psd_face_right;
             courant_left = courant_right;

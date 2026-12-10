@@ -227,13 +227,13 @@ void MatrixLimit(UpdatableMatrix< Matrix1D<double> > &M, const Matrix1D<double> 
 		double Q1_from, double Q1_to, [[maybe_unused]] double Q2_from, [[maybe_unused]] double Q2_to, [[maybe_unused]] double Q3_from, [[maybe_unused]] double Q3_to, [[maybe_unused]] double Q4_from, [[maybe_unused]] double Q4_to) {
 
 	// Set zeros everywhere where we shouldn't have the values (this is the limiting)
-	if (Q1_from > Q1.min() || Q1_to < Q1.max()) {
-		for (size_t iQ1 = 0; iQ1 < Q1.size_q1; iQ1++) {
-			if (
-					Q1[iQ1] < Q1_from || Q1[iQ1] > Q1_to
-				) {
-					M[iQ1] = 0;
-			}
+	// (No min()/max() pre-check: it cost up to 8 passes over the grid every time step,
+	// and the loop below leaves M unchanged when no grid point lies outside the limits.)
+	for (size_t iQ1 = 0; iQ1 < Q1.size_q1; iQ1++) {
+		if (
+				Q1[iQ1] < Q1_from || Q1[iQ1] > Q1_to
+			) {
+				M[iQ1] = 0;
 		}
 	}
 }
@@ -248,15 +248,15 @@ void MatrixLimit(UpdatableMatrix< Matrix1D<double> > &M, const Matrix1D<double> 
 void MatrixLimit(UpdatableMatrix<Matrix2D<double>> &M, const Matrix2D<double> &Q1, const Matrix2D<double> &Q2, [[maybe_unused]] const Matrix2D<double> &Q3, [[maybe_unused]] const Matrix2D<double> &Q4,
 		double Q1_from, double Q1_to, double Q2_from, double Q2_to, [[maybe_unused]] double Q3_from, [[maybe_unused]] double Q3_to, [[maybe_unused]] double Q4_from, [[maybe_unused]] double Q4_to) {
 	// Set zeros everywhere where we shouldn't have the values (this is the limiting)
-	if (Q1_from > Q1.min() || Q1_to < Q1.max() || Q2_from > Q2.min() || Q2_to < Q2.max()) {
-		for (size_t iQ1 = 0; iQ1 < Q1.size_q1; iQ1++) {
-			for (size_t iQ2 = 0; iQ2 < Q1.size_q2; iQ2++) {
-				if (
-						Q1[iQ1][iQ2] < Q1_from || Q1[iQ1][iQ2] > Q1_to ||
-						Q2[iQ1][iQ2] < Q2_from || Q2[iQ1][iQ2] > Q2_to
-					) {
-						M[iQ1][iQ2] = 0;
-				}
+	// (No min()/max() pre-check: it cost up to 8 passes over the grid every time step,
+	// and the loop below leaves M unchanged when no grid point lies outside the limits.)
+	for (size_t iQ1 = 0; iQ1 < Q1.size_q1; iQ1++) {
+		for (size_t iQ2 = 0; iQ2 < Q1.size_q2; iQ2++) {
+			if (
+					Q1[iQ1][iQ2] < Q1_from || Q1[iQ1][iQ2] > Q1_to ||
+					Q2[iQ1][iQ2] < Q2_from || Q2[iQ1][iQ2] > Q2_to
+				) {
+					M[iQ1][iQ2] = 0;
 			}
 		}
 	}
@@ -272,17 +272,17 @@ void MatrixLimit(UpdatableMatrix<Matrix2D<double>> &M, const Matrix2D<double> &Q
 void MatrixLimit(UpdatableMatrix< Matrix3D<double> > &M, const Matrix3D<double> &Q1, const Matrix3D<double> &Q2, const Matrix3D<double> &Q3, [[maybe_unused]] const Matrix3D<double> &Q4,
 		double Q1_from, double Q1_to, double Q2_from, double Q2_to, double Q3_from, double Q3_to, [[maybe_unused]] double Q4_from, [[maybe_unused]] double Q4_to) {
 	// Set zeros everywhere where we shouldn't have the values (this is the limiting)
-	if (Q1_from > Q1.min() || Q1_to < Q1.max() || Q2_from > Q2.min() || Q2_to < Q2.max() || Q3_from > Q3.min() || Q3_to < Q3.max()) {
-		for (size_t iQ1 = 0; iQ1 < Q1.size_q1; iQ1++) {
-			for (size_t iQ2 = 0; iQ2 < Q1.size_q2; iQ2++) {
-				for (size_t iQ3 = 0; iQ3 < Q1.size_q3; iQ3++) {
-					if (
-							Q1[iQ1][iQ2][iQ3] < Q1_from || Q1[iQ1][iQ2][iQ3] > Q1_to ||
-							Q2[iQ1][iQ2][iQ3] < Q2_from || Q2[iQ1][iQ2][iQ3] > Q2_to ||
-							Q3[iQ1][iQ2][iQ3] < Q3_from || Q3[iQ1][iQ2][iQ3] > Q3_to
-						) {
-							M[iQ1][iQ2][iQ3] = 0;
-					}
+	// (No min()/max() pre-check: it cost up to 8 passes over the grid every time step,
+	// and the loop below leaves M unchanged when no grid point lies outside the limits.)
+	for (size_t iQ1 = 0; iQ1 < Q1.size_q1; iQ1++) {
+		for (size_t iQ2 = 0; iQ2 < Q1.size_q2; iQ2++) {
+			for (size_t iQ3 = 0; iQ3 < Q1.size_q3; iQ3++) {
+				if (
+						Q1[iQ1][iQ2][iQ3] < Q1_from || Q1[iQ1][iQ2][iQ3] > Q1_to ||
+						Q2[iQ1][iQ2][iQ3] < Q2_from || Q2[iQ1][iQ2][iQ3] > Q2_to ||
+						Q3[iQ1][iQ2][iQ3] < Q3_from || Q3[iQ1][iQ2][iQ3] > Q3_to
+					) {
+						M[iQ1][iQ2][iQ3] = 0;
 				}
 			}
 		}
@@ -299,19 +299,19 @@ void MatrixLimit(UpdatableMatrix< Matrix3D<double> > &M, const Matrix3D<double> 
 void MatrixLimit(UpdatableMatrix< Matrix4D<double> > &M, const Matrix4D<double> &Q1, const Matrix4D<double> &Q2, const Matrix4D<double> &Q3, const Matrix4D<double> &Q4,
 		double Q1_from, double Q1_to, double Q2_from, double Q2_to, double Q3_from, double Q3_to, double Q4_from, double Q4_to) {
 	// Set zeros everywhere where we shouldn't have the values (this is the limiting)
-	if (Q1_from > Q1.min() || Q1_to < Q1.max() || Q2_from > Q2.min() || Q2_to < Q2.max() || Q3_from > Q3.min() || Q3_to < Q3.max() || Q4_from > Q4.min() || Q4_to < Q4.max()) {
-		for (size_t iQ1 = 0; iQ1 < Q1.size_w; iQ1++) {
-			for (size_t iQ2 = 0; iQ2 < Q1.size_x; iQ2++) {
-				for (size_t iQ3 = 0; iQ3 < Q1.size_y; iQ3++) {
-					for (size_t iQ4 = 0; iQ4 < Q1.size_z; iQ4++) {
-						if (
-								Q1[iQ1][iQ2][iQ3][iQ4] < Q1_from || Q1[iQ1][iQ2][iQ3][iQ4] > Q1_to ||
-								Q2[iQ1][iQ2][iQ3][iQ4] < Q2_from || Q2[iQ1][iQ2][iQ3][iQ4] > Q2_to ||
-								Q3[iQ1][iQ2][iQ3][iQ4] < Q3_from || Q3[iQ1][iQ2][iQ3][iQ4] > Q3_to ||
-								Q4[iQ1][iQ2][iQ3][iQ4] < Q4_from || Q4[iQ1][iQ2][iQ3][iQ4] > Q4_to
-							) {
-								M[iQ1][iQ2][iQ3][iQ4] = 0;
-						}
+	// (No min()/max() pre-check: it cost up to 8 passes over the grid every time step,
+	// and the loop below leaves M unchanged when no grid point lies outside the limits.)
+	for (size_t iQ1 = 0; iQ1 < Q1.size_w; iQ1++) {
+		for (size_t iQ2 = 0; iQ2 < Q1.size_x; iQ2++) {
+			for (size_t iQ3 = 0; iQ3 < Q1.size_y; iQ3++) {
+				for (size_t iQ4 = 0; iQ4 < Q1.size_z; iQ4++) {
+					if (
+							Q1[iQ1][iQ2][iQ3][iQ4] < Q1_from || Q1[iQ1][iQ2][iQ3][iQ4] > Q1_to ||
+							Q2[iQ1][iQ2][iQ3][iQ4] < Q2_from || Q2[iQ1][iQ2][iQ3][iQ4] > Q2_to ||
+							Q3[iQ1][iQ2][iQ3][iQ4] < Q3_from || Q3[iQ1][iQ2][iQ3][iQ4] > Q3_to ||
+							Q4[iQ1][iQ2][iQ3][iQ4] < Q4_from || Q4[iQ1][iQ2][iQ3][iQ4] > Q4_to
+						) {
+							M[iQ1][iQ2][iQ3][iQ4] = 0;
 					}
 				}
 			}
@@ -693,19 +693,13 @@ bool UpdatableMatrix<MatrixND>::update(int64_t current_time, const MatrixND& q1,
 		updated = true;
 	}
 
-	// Copy the original array into the current array, so we can apply scaling, limiting, etc
-	// The following line calls "operator=" from base (parent) Matrix2D class
-	// and makes that class to be equal to the original_arr
-	// MatrixND::operator = (original_arr);
-	*this = original_arr;
-
-
 	// ////////////////////////////////////////////
 	// Scaling
 
+	// the scaling coefficient, applied below
+	double scale_coefficient = 1;
 	if (!this->scale_string.empty() && this->scale_string != empty_marker) {
-		// the scaling coefficient
-		double scale_coefficient = latest_scale_coefficient;
+		scale_coefficient = latest_scale_coefficient;
 
 		while(!scale_update_queue.empty() && current_time >= scale_update_queue.front().time){
 			scale_coefficient = scale_update_queue.front().value;
@@ -718,13 +712,6 @@ bool UpdatableMatrix<MatrixND>::update(int64_t current_time, const MatrixND& q1,
 			// Output for the user what we just did - scaled the array (array-name) by (scaling value)
 			// cout << this->last_data_filename << " was scaled as " << scale_coefficient << endl;
 			user_output << "*" << scale_coefficient;
-
-			// Scale the array
-			// The following line multiplies the current (base, parent) array by scale_coefficient
-			// The result goes into base (parent) array
-			(*this) *= scale_coefficient;
-			// Another way to do the same:
-			//this->MatrixND::operator*= (scale_coefficient);
 		}
 	}
 
@@ -794,8 +781,32 @@ bool UpdatableMatrix<MatrixND>::update(int64_t current_time, const MatrixND& q1,
         updated = true;
     }
 
-	// Set zeros everywhere where we shouldn't have the values (this is the limiting)
-	MatrixLimit(*this, q1, q2, q3, q4, Q1_from, Q1_to, Q2_from, Q2_to, Q3_from, Q3_to, Q4_from, Q4_to);
+	// The current array is the original one, scaled and limited. Made again only if one of them changed, unless
+	// someone else may have written to it (keep_unchanged_result false): copying and limiting the 4D arrays of
+	// every member of a list in every time step took a good part of the time outside the parallel regions.
+	const bool same_grids = result_grids[0] == &q1 && result_grids[1] == &q2 && result_grids[2] == &q3 && result_grids[3] == &q4;
+	if (!(keep_unchanged_result && has_result && same_grids && !updated)) {
+		// Copy the original array into the current array, so we can apply scaling, limiting, etc
+		// The following line calls "operator=" from base (parent) Matrix2D class
+		// and makes that class to be equal to the original_arr
+		*this = original_arr;
+
+		// Scale the array
+		// The following line multiplies the current (base, parent) array by scale_coefficient
+		// The result goes into base (parent) array
+		if (scale_coefficient != 1) {
+			(*this) *= scale_coefficient;
+		}
+
+		// Set zeros everywhere where we shouldn't have the values (this is the limiting).
+		// Without limits in the ini file, they stay at -1e99 and 1e99 and limit nothing.
+		if (is_limited) {
+			MatrixLimit(*this, q1, q2, q3, q4, Q1_from, Q1_to, Q2_from, Q2_to, Q3_from, Q3_to, Q4_from, Q4_to);
+		}
+
+		has_result = true;
+		result_grids[0] = &q1; result_grids[1] = &q2; result_grids[2] = &q3; result_grids[3] = &q4;
+	}
 
 	// Tell user what we've done - what we have limited, from where and to where
 	if (is_limited) {
@@ -935,7 +946,8 @@ bool UpdatableListMatrix<MatrixND>::readFromIniFile(string ini_filename, const M
 			// read all the UpdatableMatrix's parameters from the line
 			newUpdatableMatrix.readFromString(file_line_string, Q1, Q2, Q3, Q4);
 
-			// add the matrix to the list
+			// add the matrix to the list; only the list writes to it
+			newUpdatableMatrix.keep_unchanged_result = true;
 			matricesList.push_back(newUpdatableMatrix);
 
 			// move output cursor to the next line
